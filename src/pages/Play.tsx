@@ -1,0 +1,570 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
+import { IconCheck, IconX } from '../components/icons'
+import { Logo } from '../components/Logo'
+import { Thumb } from '../components/Thumb'
+import { Button, Confirm, ErrorBox } from '../components/ui'
+import { errorText, loadAllForQuiz } from '../lib/data'
+import { resolveUrl } from '../lib/photos'
+import { buildRound, codeOf, prepareQuizData, type Option, type Question, type QuizData } from '../lib/quiz'
+import { useStructure } from '../lib/structure'
+import { bestKey } from './Practice'
+
+interface Result {
+  picked: string | null
+  right: boolean
+  points: number
+}
+
+interface Answered extends Result {
+  q: Question
+}
+
+/** Answer tiles in design B colours, by position. */
+const TILES = [
+  { bg: 'bg-coral', text: 'text-white', num: 'text-coral' },
+  { bg: 'bg-azure', text: 'text-white', num: 'text-azure' },
+  { bg: 'bg-sun', text: 'text-[#241a00]', num: 'text-[#9a6c00]' },
+  { bg: 'bg-jade', text: 'text-white', num: 'text-jade' },
+]
+
+function readParams(sp: URLSearchParams) {
+  const n = Math.min(50, Math.max(1, Number(sp.get('n')) || 10))
+  const t = Math.min(120, Math.max(0, Number(sp.get('t')) || 0))
+  const scope = (sp.get('p') ?? '').split(',').filter(Boolean)
+  return { n, t, scope }
+}
+
+/** Warm the photo cache for the next question so it appears at once. */
+function preload(q: Question | undefined) {
+  if (!q) return
+  const paths: string[] = []
+  if (q.subject?.photos[0]) paths.push(q.subject.photos[0].path)
+  for (const o of q.options) {
+    const p = o.item?.photos[0]
+    if (p) paths.push(p.thumb_path ?? p.path)
+  }
+  for (const path of paths) {
+    void resolveUrl(path).then((url) => {
+      if (url) new Image().src = url
+    })
+  }
+}
+
+/** Full-screen practice round: one question at a time, points, streak, optional timer, results. */
+export function Play() {
+  const s = useStructure()
+  const navigate = useNavigate()
+  const [sp] = useSearchParams()
+  const { n, t, scope } = useMemo(() => readParams(sp), [sp])
+
+  const [data, setData] = useState<QuizData | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [round, setRound] = useState<Question[] | null>(null)
+  const [index, setIndex] = useState(0)
+  const [result, setResult] = useState<Result | null>(null)
+  const [answers, setAnswers] = useState<Answered[]>([])
+  const [score, setScore] = useState(0)
+  const [streak, setStreak] = useState(0)
+  const [bestStreak, setBestStreak] = useState(0)
+  const [finished, setFinished] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [best, setBest] = useState({ before: 0, isNew: false })
+  const [left, setLeft] = useState(t * 1000)
+  const deadline = useRef(0)
+
+  useEffect(() => {
+    if (s.loading) return
+    let alive = true
+    loadAllForQuiz()
+      .then(({ items, links }) => alive && setData(prepareQuizData(s.types, s.fields, s.relations, items, links)))
+      .catch((e) => alive && setError(errorText(e)))
+    return () => {
+      alive = false
+    }
+  }, [s.loading, s.types, s.fields, s.relations])
+
+  const startRound = useCallback(() => {
+    if (!data) return
+    setRound(buildRound(data, { count: n, scope }))
+    setIndex(0)
+    setResult(null)
+    setAnswers([])
+    setScore(0)
+    setStreak(0)
+    setBestStreak(0)
+    setFinished(false)
+    window.scrollTo(0, 0)
+  }, [data, n, scope])
+
+  useEffect(() => {
+    startRound()
+  }, [startRound])
+
+  const q = round?.[index]
+
+  // New question: restart the clock and fetch the next question's photos.
+  useEffect(() => {
+    if (!round || !q) return
+    deadline.current = Date.now() + t * 1000
+    setLeft(t * 1000)
+    preload(round[index + 1])
+  }, [round, q, index, t])
+
+  const answer = useCallback(
+    (key: string | null) => {
+      if (!q || result) return
+      const right = key === q.correct
+      const timeBonus = t > 0 ? Math.round((50 * Math.max(0, deadline.current - Date.now())) / (t * 1000)) : 0
+      const points = right ? 100 + timeBonus + Math.min(50, streak * 10) : 0
+      const r = { picked: key, right, points }
+      setResult(r)
+      setAnswers((a) => [...a, { ...r, q }])
+      setScore((v) => v + points)
+      setStreak((v) => (right ? v + 1 : 0))
+      if (right) setBestStreak((b) => Math.max(b, streak + 1))
+      if (!right) navigator.vibrate?.([60, 40, 60])
+    },
+    [q, result, t, streak],
+  )
+
+  // Timer: when it runs out the question counts as missed.
+  useEffect(() => {
+    if (!q || result || t === 0) return
+    const id = window.setInterval(() => {
+      const ms = Math.max(0, deadline.current - Date.now())
+      setLeft(ms)
+      if (ms === 0) answer(null)
+    }, 100)
+    return () => window.clearInterval(id)
+  }, [q, result, t, answer])
+
+  const next = useCallback(() => {
+    if (!round) return
+    if (index + 1 >= round.length) {
+      const key = bestKey(n, t)
+      const before = Number(localStorage.getItem(key) ?? 0)
+      if (score > before) localStorage.setItem(key, String(score))
+      setBest({ before, isNew: score > before && score > 0 })
+      setFinished(true)
+      window.scrollTo(0, 0)
+      return
+    }
+    setIndex((i) => i + 1)
+    setResult(null)
+    window.scrollTo(0, 0)
+  }, [round, index, n, t, score])
+
+  // Keyboard on PC: 1-4 (or T / F) to answer, Enter or Space for the next question.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!q || finished || leaving || e.metaKey || e.ctrlKey || e.altKey) return
+      if (!result) {
+        const i = Number(e.key) - 1
+        if (i >= 0 && i < q.options.length) answer(q.options[i].key)
+        if (q.layout === 'truefalse' && (e.key === 't' || e.key === 'f')) answer(e.key === 't' ? 'true' : 'false')
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        next()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [q, result, finished, leaving, answer, next])
+
+  function close() {
+    if (answers.length > 0 && !finished) setLeaving(true)
+    else navigate('/practice')
+  }
+
+  if (error)
+    return (
+      <Shell>
+        <ErrorBox>{error}</ErrorBox>
+        <Button onClick={() => navigate('/practice')}>Back to practice</Button>
+      </Shell>
+    )
+
+  if (!round)
+    return (
+      <Shell>
+        <div className="flex flex-col items-center gap-4 py-24 text-center">
+          <div className="animate-pulse">
+            <Logo height={36} />
+          </div>
+          <div className="text-mute">Getting questions ready…</div>
+        </div>
+      </Shell>
+    )
+
+  if (round.length === 0)
+    return (
+      <Shell>
+        <div className="flex flex-col items-center gap-4 py-16 text-center">
+          <h1 className="text-[28px] font-extrabold">No questions yet</h1>
+          <p className="text-mute">There are not enough verified records for these choices. Add parts, photos and checks first.</p>
+          <Button variant="primary" onClick={() => navigate('/practice')}>
+            Back to practice
+          </Button>
+        </div>
+      </Shell>
+    )
+
+  if (finished)
+    return <Results answers={answers} score={score} bestStreak={bestStreak} best={best} onAgain={startRound} onDone={() => navigate('/practice')} />
+
+  if (!q) return null
+  const timed = t > 0
+  const fraction = timed ? left / (t * 1000) : (index + (result ? 1 : 0)) / round.length
+
+  return (
+    <div className="min-h-[100dvh]">
+      <div className={`mx-auto flex w-full max-w-3xl flex-col px-4 pt-3 ${result ? 'pb-80' : 'pb-10'}`}>
+        {/* Top bar */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close practice"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-panel2 hover:bg-line"
+          >
+            <IconX size={18} />
+          </button>
+          <div className="text-[17px] font-bold" aria-live="polite">
+            {index + 1} of {round.length}
+          </div>
+          <div
+            key={score}
+            className="ct-bump flex h-11 items-center gap-1.5 rounded-full bg-white px-3.5 text-[17px] font-extrabold text-ground"
+            aria-label={`Score ${score}`}
+          >
+            <Star /> {score.toLocaleString('en-US')}
+          </div>
+        </div>
+
+        {/* Timer or progress */}
+        <div className="mt-3 flex items-center gap-2.5">
+          <div className="h-3 flex-1 overflow-hidden rounded-full bg-panel2">
+            <div
+              className={`h-full rounded-full transition-[width] duration-100 ease-linear ${timed && fraction < 0.3 ? 'bg-coral' : 'bg-sun'}`}
+              style={{ width: `${Math.max(0, Math.min(1, fraction)) * 100}%` }}
+            />
+          </div>
+          {timed && <div className="w-10 text-right text-[15px] font-bold tabular-nums">{Math.ceil(left / 1000)} s</div>}
+        </div>
+
+        {/* Program and streak */}
+        <div className={`flex items-center gap-2 ${q.parent || streak >= 2 ? 'mt-4 min-h-9' : ''}`}>
+          {q.parent && (
+            <>
+              <span className="flex h-9 items-center rounded-full bg-white px-3.5 text-lg font-extrabold text-ground">
+                {codeOf(q.parent)}
+              </span>
+              {q.parent.name && <span className="truncate text-[15px] font-medium text-[#dfe4ff]">{q.parent.name}</span>}
+            </>
+          )}
+          {streak >= 2 && (
+            <span className="ml-auto flex shrink-0 items-center gap-1 text-[15px] font-bold text-sun-soft">
+              <Flame /> Streak ×{streak}
+            </span>
+          )}
+        </div>
+
+        {/* Question */}
+        <div key={q.id} className="ct-in">
+          {q.statement ? (
+            <>
+              <div className="mt-4 text-sm font-extrabold tracking-wide text-sun-soft uppercase">{q.title}</div>
+              <h1 className="mt-1 mb-4 text-[26px] leading-tight font-extrabold [overflow-wrap:anywhere] sm:text-[30px]">
+                {q.statement}
+              </h1>
+            </>
+          ) : (
+            <h1 className="mt-4 mb-4 text-[26px] leading-tight font-extrabold [overflow-wrap:anywhere] sm:text-[30px]">{q.title}</h1>
+          )}
+
+          {q.subject && (
+            <div className="mb-4 overflow-hidden rounded-3xl bg-white">
+              <Thumb
+                photo={q.subject.photos[0]}
+                large
+                className={`w-full rounded-none ${q.layout === 'photos' ? 'h-[22vh] max-h-52 min-h-32' : 'h-[30vh] max-h-72 min-h-40'}`}
+              />
+              {!q.hideSubjectLabel && (
+                <div className="flex items-baseline gap-2 px-4 pb-3 text-ground">
+                  <span className="text-lg font-extrabold [overflow-wrap:anywhere]">{codeOf(q.subject)}</span>
+                  {q.subject.code && q.subject.name && <span className="truncate text-[15px] text-[#4a5280]">{q.subject.name}</span>}
+                </div>
+              )}
+            </div>
+          )}
+
+          <Answers q={q} result={result} onPick={answer} />
+
+          {!result && (
+            <p className="mt-5 text-center font-medium text-[#dfe4ff]">
+              {timed ? 'Tap an answer before the bar runs out.' : 'Tap an answer.'}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {result && <Feedback q={q} result={result} last={index + 1 >= round.length} onNext={next} />}
+
+      {leaving && (
+        <Confirm
+          title="End this round?"
+          body="The score of this round will not be kept."
+          confirmLabel="End round"
+          onConfirm={() => navigate('/practice')}
+          onClose={() => setLeaving(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-4 px-4 py-8">{children}</div>
+}
+
+function Answers({ q, result, onPick }: { q: Question; result: Result | null; onPick: (key: string) => void }) {
+  return (
+    <div
+      className={`grid gap-3 ${q.layout === 'text' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'} ${
+        q.options.length === 3 && q.layout !== 'text' ? 'sm:grid-cols-3' : ''
+      }`}
+      role="group"
+      aria-label="Answers"
+    >
+      {q.options.map((o, i) => (
+        <AnswerTile key={o.key} q={q} o={o} i={i} result={result} onPick={onPick} />
+      ))}
+    </div>
+  )
+}
+
+function AnswerTile({ q, o, i, result, onPick }: { q: Question; o: Option; i: number; result: Result | null; onPick: (key: string) => void }) {
+  const isRight = o.key === q.correct
+  const isPicked = result?.picked === o.key
+  const tf = q.layout === 'truefalse'
+  const tile = tf ? (o.key === 'true' ? TILES[3] : TILES[0]) : TILES[i % 4]
+
+  let state = 'border-transparent hover:brightness-110 active:scale-[.98]'
+  if (result) {
+    if (isRight) state = 'border-white ct-pop'
+    else if (isPicked) state = 'border-white ct-shake'
+    else state = 'border-transparent opacity-35'
+  }
+
+  const badge =
+    result && (isRight || isPicked) ? (
+      <span
+        className={`absolute -top-2 -right-2 z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white ${
+          isRight ? 'bg-jade' : 'bg-[#b8322b]'
+        }`}
+      >
+        {isRight ? <IconCheck size={16} /> : <IconX size={16} />}
+      </span>
+    ) : null
+
+  const common = `relative flex cursor-pointer rounded-2xl border-4 text-left transition ${tile.bg} ${tile.text} ${state} disabled:cursor-default`
+  const label = `${i + 1}. ${o.label}${o.sub ? `, ${o.sub}` : ''}`
+
+  if (q.layout === 'photos')
+    return (
+      <button type="button" disabled={!!result} onClick={() => onPick(o.key)} aria-label={label} className={`${common} flex-col gap-1.5 p-2`}>
+        {badge}
+        <div className="relative">
+          <Thumb photo={o.item?.photos[0]} className="h-24 w-full sm:h-36" />
+          <span className={`absolute top-1 left-2 text-[15px] font-extrabold ${tile.num}`}>{i + 1}</span>
+        </div>
+        <span className="px-1 text-lg leading-tight font-extrabold [overflow-wrap:anywhere] sm:text-xl">{o.label}</span>
+        {o.sub && <span className="-mt-1 truncate px-1 text-sm font-medium opacity-90">{o.sub}</span>}
+      </button>
+    )
+
+  if (q.layout === 'numbers')
+    return (
+      <button type="button" disabled={!!result} onClick={() => onPick(o.key)} aria-label={label} className={`${common} h-24 items-center justify-center`}>
+        {badge}
+        <span className="text-[44px] leading-none font-extrabold tabular-nums">{o.label}</span>
+      </button>
+    )
+
+  if (tf)
+    return (
+      <button type="button" disabled={!!result} onClick={() => onPick(o.key)} aria-label={o.label} className={`${common} h-28 flex-col items-center justify-center gap-1`}>
+        {badge}
+        {o.key === 'true' ? <IconCheck size={34} /> : <IconX size={34} />}
+        <span className="text-2xl font-extrabold">{o.label}</span>
+      </button>
+    )
+
+  return (
+    <button type="button" disabled={!!result} onClick={() => onPick(o.key)} aria-label={label} className={`${common} min-h-16 items-center gap-3 p-3 sm:min-h-24`}>
+      {badge}
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-lg font-extrabold ${tile.num}`}>{i + 1}</span>
+      <span className="flex min-w-0 flex-col">
+        <span className="text-lg leading-tight font-extrabold [overflow-wrap:anywhere] sm:text-xl">{o.label}</span>
+        {o.sub && <span className="text-sm font-medium opacity-90">{o.sub}</span>}
+      </span>
+    </button>
+  )
+}
+
+function Feedback({ q, result, last, onNext }: { q: Question; result: Result; last: boolean; onNext: () => void }) {
+  const picked = q.options.find((o) => o.key === result.picked)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    button.current?.focus({ preventScroll: true })
+  }, [])
+  const heading = result.right ? 'Correct!' : result.picked === null ? "Time's up" : 'Not this one'
+  return (
+    <div className="ct-rise fixed inset-x-0 bottom-0 z-40" role="status">
+      <div className="mx-auto max-w-3xl sm:px-4 sm:pb-4">
+        <div
+          className={`relative flex flex-col gap-2.5 overflow-hidden rounded-t-3xl p-4 pb-[max(16px,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,.35)] sm:rounded-3xl sm:pb-4 ${
+            result.right ? 'bg-[#0b7a4c]' : 'bg-[#b8322b]'
+          }`}
+        >
+          {result.right && <Confetti />}
+          <div className="flex items-baseline gap-2.5">
+            <span className="text-[34px] leading-none font-extrabold">+{result.points}</span>
+            <span className="text-lg font-bold">{heading}</span>
+          </div>
+          <p className="font-medium">
+            {!result.right && picked && q.layout !== 'truefalse' ? `${picked.label} is not right. ` : ''}
+            {q.explain}
+          </p>
+          <button
+            ref={button}
+            type="button"
+            onClick={onNext}
+            className="h-13 cursor-pointer rounded-2xl bg-white text-lg font-extrabold text-ground hover:bg-[#e9edff]"
+          >
+            {last ? 'See results' : 'Next question'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Results({
+  answers,
+  score,
+  bestStreak,
+  best,
+  onAgain,
+  onDone,
+}: {
+  answers: Answered[]
+  score: number
+  bestStreak: number
+  best: { before: number; isNew: boolean }
+  onAgain: () => void
+  onDone: () => void
+}) {
+  const right = answers.filter((a) => a.right).length
+  const total = answers.length
+  const share = total ? right / total : 0
+  const stars = share >= 0.9 ? 3 : share >= 0.7 ? 2 : share >= 0.4 ? 1 : 0
+  const misses = answers.filter((a) => !a.right)
+
+  return (
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-5 px-4 py-8">
+      <div className="relative flex flex-col items-center gap-2 overflow-hidden rounded-3xl bg-panel p-6 text-center">
+        {stars >= 2 && <Confetti />}
+        <div className="text-sm font-extrabold tracking-wide text-sun-soft uppercase">Round complete</div>
+        <div className="flex gap-1.5" aria-label={`${stars} of 3 stars`}>
+          {[0, 1, 2].map((i) => (
+            <Star key={i} size={40} dim={i >= stars} />
+          ))}
+        </div>
+        <div className="ct-bump text-6xl font-extrabold tabular-nums">{score.toLocaleString('en-US')}</div>
+        <div className="text-lg">
+          {right} of {total} correct{bestStreak >= 2 ? ` · best streak ${bestStreak}` : ''}
+        </div>
+        {best.isNew ? (
+          <div className="mt-1 rounded-full bg-sun px-3.5 py-1 font-extrabold text-[#241a00]">New best on this device!</div>
+        ) : best.before > 0 ? (
+          <div className="text-mute">Best on this device: {best.before.toLocaleString('en-US')}</div>
+        ) : null}
+      </div>
+
+      {misses.length > 0 ? (
+        <section className="flex flex-col gap-3 rounded-3xl bg-panel p-4">
+          <h2 className="text-xl font-extrabold">Look at these again</h2>
+          {misses.map(({ q, picked }, i) => {
+            const correct = q.options.find((o) => o.key === q.correct)
+            const photoItem = q.subject ?? correct?.item ?? q.parent
+            const wrong = q.options.find((o) => o.key === picked)
+            return (
+              <div key={`${q.id}-${i}`} className="flex gap-3 rounded-2xl bg-deep p-3">
+                <Thumb photo={photoItem?.photos[0]} className="h-16 w-20 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-bold [overflow-wrap:anywhere]">{q.statement ?? q.title}</div>
+                  <div className="text-sm text-mute">
+                    {picked === null ? 'No answer in time. ' : wrong && q.layout !== 'truefalse' ? `You said ${wrong.label}. ` : ''}
+                    {q.explain}
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      ) : (
+        <div className="rounded-3xl bg-jade p-4 text-center text-lg font-bold">Perfect round. Every answer was right.</div>
+      )}
+
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Button variant="primary" className="h-14 flex-1 text-lg" onClick={onAgain}>
+          Play again
+        </Button>
+        <Button className="h-14 flex-1 text-lg" onClick={onDone}>
+          Back to practice
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function Star({ size = 18, dim = false }: { size?: number; dim?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M10 1.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L10 14.8l-5.2 2.8 1-5.8L1.5 7.7l5.9-.8z" fill={dim ? '#34459f' : '#f2a900'} />
+    </svg>
+  )
+}
+
+function Flame() {
+  return (
+    <svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true">
+      <path d="M7 1C9 5 12 7 12 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3C6 7 5 4 7 1z" fill="#ffd166" />
+    </svg>
+  )
+}
+
+function Confetti() {
+  const bits = [
+    { x: '8%', c: '#f2a900', d: '0s', r: 25 },
+    { x: '22%', c: '#ffffff', d: '.1s', r: -30 },
+    { x: '38%', c: '#e8453c', d: '.05s', r: 50 },
+    { x: '55%', c: '#7fb6ff', d: '.15s', r: -15 },
+    { x: '70%', c: '#f2a900', d: '.08s', r: 35 },
+    { x: '84%', c: '#ffffff', d: '.18s', r: -45 },
+    { x: '93%', c: '#e8453c', d: '.03s', r: 10 },
+  ]
+  return (
+    <div className="ct-confetti pointer-events-none absolute inset-x-0 top-0 h-24" aria-hidden="true">
+      {bits.map((b, i) => (
+        <span
+          key={i}
+          className="absolute top-1 block h-3.5 w-2 rounded-sm"
+          style={{ left: b.x, background: b.c, animationDelay: b.d, transform: `rotate(${b.r}deg)` }}
+        />
+      ))}
+    </div>
+  )
+}

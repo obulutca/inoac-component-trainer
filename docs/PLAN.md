@@ -1,6 +1,6 @@
 # Komponent Bilgi Testi — Plan
 
-Son güncelleme: 2026-12-05 (Faz 2 yayında)
+Son güncelleme: 2026-12-05 (Faz 3 yayında)
 
 ## Amaç
 Spoiler programlarında hangi komponentin (stud, clip, retainer…) kullanıldığını operatörlere
@@ -32,14 +32,20 @@ Telefonda ve PC'de aynı link çalışır.
 | 0. Plan | Kapsam, teknoloji, fazlar | ✅ 2026-12-05 |
 | 1. Tasarım | Görsel seçenekler, Osman seçer | ✅ 2026-12-05 — B |
 | 2. Admin + veri girişi | Giriş, Admin/Editör rolleri, esnek veri modeli (varsayılan Program → Komponent), telefon + PC'den fotoğraflı giriş, örnek ürünler, online link | ✅ 2026-12-05 — yayında: https://obulutca.github.io/inoac-component-trainer/ |
-| 3. Antrenman testi | Veriden otomatik soru üretimi, ilk soru tipleri, oyun ekranı | Gelecek hafta |
+| 3. Antrenman testi | Veriden otomatik soru üretimi, ilk soru tipleri, oyun ekranı | ✅ 2026-12-05 — yayında |
 | 4. Admin ayarları | Yapı düzenleyici (seviye / alan / konu ekleme), benzer parçalar, doğrulama, Excel ile toplu yükleme | Gelecek hafta |
 | 5. Sınav + raporlar | Kapalı gelir, ayarlardan açılır | Sonra |
 | 6. Ekstralar | "Nereye takılır?", eşleştirme oyunu, rozetler, çoklu dil | Sonra |
 
-## İlk soru tipleri (Faz 3)
-- Bu hangi parça? (fotoğraf → 4 şık)
+## İlk soru tipleri (Faz 3) — yapıldı
 - Bu programda hangisi var? (program → 4 fotoğraf)
-- Hangi programa ait? (fotoğraf → programları seç)
-- Doğru / Yanlış hızlı tur
+- Bu hangi parça? (fotoğraf → 4 isim; aynı fotoğrafa sahip parçalar birlikte çıkmaz)
+- Bu parçayı hangi program kullanıyor? (fotoğraf → 2-4 program)
+- Doğru / Yanlış ("X, Y programına takılır.")
 - Kaç adet?
+
+Kurallar: sadece doğrulanmış (Verified) kayıtlar kullanılır. Yanlış şıklar önce benzer parçalardan seçilir
+(aynı tip alanı, örn. iki klips). Puan: doğru cevap 100 + süre bonusu (en çok 50) + seri bonusu (en çok 50).
+Başlangıç ekranında programlar, soru sayısı (5/10/20) ve soru süresi (kapalı/10/20/30 sn) seçilir.
+Oyun tam ekran açılır (menü yok). Sonuç ekranı: yıldız, puan, en iyi seri, cihazdaki en iyi skor, yanlışların doğru cevapları.
+Antrenman hiçbir şey kaydetmez (sınav/rapor kapalı).

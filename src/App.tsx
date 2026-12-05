@@ -10,6 +10,7 @@ import { ItemForm } from './pages/ItemForm'
 import { ItemList } from './pages/ItemList'
 import { Login } from './pages/Login'
 import { More } from './pages/More'
+import { Play } from './pages/Play'
 import { Practice } from './pages/Practice'
 import { Settings } from './pages/Settings'
 import { Users } from './pages/Users'
@@ -23,24 +24,34 @@ function Home() {
 }
 
 function Signed() {
-  const { isAdmin, canEdit } = useAuth()
   return (
     <StructureProvider>
-      <Layout>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/t/:typeKey" element={<ItemList />} />
-          <Route path="/t/:typeKey/new" element={canEdit ? <ItemForm /> : <Navigate to="/" replace />} />
-          <Route path="/t/:typeKey/:id" element={<ItemDetail />} />
-          <Route path="/t/:typeKey/:id/edit" element={canEdit ? <ItemForm /> : <Navigate to="/" replace />} />
-          <Route path="/practice" element={<Practice />} />
-          <Route path="/more" element={<More />} />
-          {isAdmin && <Route path="/users" element={<Users />} />}
-          {isAdmin && <Route path="/settings" element={<Settings />} />}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Layout>
+      <Routes>
+        {/* The game is full screen: no menus in front of the operator. */}
+        <Route path="/play" element={<Play />} />
+        <Route path="*" element={<WithMenu />} />
+      </Routes>
     </StructureProvider>
+  )
+}
+
+function WithMenu() {
+  const { isAdmin, canEdit } = useAuth()
+  return (
+    <Layout>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/t/:typeKey" element={<ItemList />} />
+        <Route path="/t/:typeKey/new" element={canEdit ? <ItemForm /> : <Navigate to="/" replace />} />
+        <Route path="/t/:typeKey/:id" element={<ItemDetail />} />
+        <Route path="/t/:typeKey/:id/edit" element={canEdit ? <ItemForm /> : <Navigate to="/" replace />} />
+        <Route path="/practice" element={<Practice />} />
+        <Route path="/more" element={<More />} />
+        {isAdmin && <Route path="/users" element={<Users />} />}
+        {isAdmin && <Route path="/settings" element={<Settings />} />}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Layout>
   )
 }
 

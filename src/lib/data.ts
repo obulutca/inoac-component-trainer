@@ -31,10 +31,28 @@ export function displayName(item: Pick<Item, 'code' | 'name'>): string {
   return item.name?.trim() || item.code?.trim() || 'No name'
 }
 
+const PAGE = 1000 // the most rows the database returns per request
+
+/** Reads every row, page by page, so lists keep working past 1000 records. */
+async function readAll<T>(table: 'items' | 'links', cols: string, filter?: { column: string; value: string }): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += PAGE) {
+    let q = supabase.from(table).select(cols).order('id').range(from, from + PAGE - 1)
+    if (filter) q = q.eq(filter.column, filter.value)
+    const { data, error } = await q
+    if (error) throw error
+    rows.push(...((data ?? []) as unknown as T[]))
+    if (!data || data.length < PAGE) return rows
+  }
+}
+
+function byCode(a: Item, b: Item): number {
+  return (a.code ?? '').localeCompare(b.code ?? '', undefined, { numeric: true, sensitivity: 'base' })
+}
+
 export async function listItems(typeId: string): Promise<Item[]> {
-  const { data, error } = await supabase.from('items').select(ITEM_COLS).eq('type_id', typeId).order('code')
-  if (error) throw error
-  return ((data ?? []) as unknown as RawItem[]).map(toItem)
+  const raw = await readAll<RawItem>('items', ITEM_COLS, { column: 'type_id', value: typeId })
+  return raw.map(toItem).sort(byCode)
 }
 
 export async function getItem(id: string): Promise<Item | null> {
@@ -94,10 +112,9 @@ export async function parentLinks(childId: string): Promise<LinkWithItem[]> {
 
 /** Number of linked children per parent, for list pages. */
 export async function childCounts(relationTypeId: string): Promise<Record<string, number>> {
-  const { data, error } = await supabase.from('links').select('parent_id').eq('relation_type_id', relationTypeId)
-  if (error) throw error
+  const rows = await readAll<{ parent_id: string }>('links', 'parent_id', { column: 'relation_type_id', value: relationTypeId })
   const counts: Record<string, number> = {}
-  for (const row of (data ?? []) as Array<{ parent_id: string }>) {
+  for (const row of rows) {
     counts[row.parent_id] = (counts[row.parent_id] ?? 0) + 1
   }
   return counts
@@ -144,4 +161,10 @@ export async function deleteSampleData(): Promise<number> {
   const { data, error } = await supabase.rpc('delete_sample_data')
   if (error) throw error
   return (data as number | null) ?? 0
+}
+
+/** Everything practice needs: all records (with photos) and all links. */
+export async function loadAllForQuiz(): Promise<{ items: Item[]; links: Link[] }> {
+  const [items, links] = await Promise.all([readAll<RawItem>('items', ITEM_COLS), readAll<Link>('links', LINK_COLS)])
+  return { items: items.map(toItem), links }
 }
