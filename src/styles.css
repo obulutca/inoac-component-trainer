@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@import "@fontsource/rubik/400.css";
+@import "@fontsource/rubik/500.css";
+@import "@fontsource/rubik/700.css";
+@import "@fontsource/rubik/800.css";
+
+/* Design B "Quiz show": deep cobalt ground, four answer colours, white photo cards. */
+@theme {
+  --font-sans: "Rubik", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-ground: #141f5e;
+  --color-deep: #0f184d;
+  --color-panel: #1d2b78;
+  --color-panel2: #24359a;
+  --color-line: #34459f;
+  --color-ink: #ffffff;
+  --color-mute: #c3c9ee;
+  --color-coral: #e8453c;
+  --color-coral-deep: #d9362d;
+  --color-azure: #1f6fd6;
+  --color-sun: #f2a900;
+  --color-sun-soft: #ffd166;
+  --color-jade: #0d8a57;
+  --color-jade-bright: #3ddc97;
+  --color-rose: #ff8a80;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-sun-soft);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.pb-safe {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

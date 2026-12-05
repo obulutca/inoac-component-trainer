@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.env.local
+*.log
+.DS_Store
+.claude/
+# Original logo file; the app uses the cropped copy in src/assets
+/logo.png
