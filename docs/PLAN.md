@@ -1,6 +1,6 @@
 # Komponent Bilgi Testi — Plan
 
-Son güncelleme: 2026-12-05 (Faz 0 onaylandı, düzeltmelerle)
+Son güncelleme: 2026-12-05 (Faz 2 yayında)
 
 ## Amaç
 Spoiler programlarında hangi komponentin (stud, clip, retainer…) kullanıldığını operatörlere
@@ -31,7 +31,7 @@ Telefonda ve PC'de aynı link çalışır.
 |---|---|---|
 | 0. Plan | Kapsam, teknoloji, fazlar | ✅ 2026-12-05 |
 | 1. Tasarım | Görsel seçenekler, Osman seçer | ✅ 2026-12-05 — B |
-| 2. Admin + veri girişi | Giriş, Admin/Editör rolleri, esnek veri modeli (varsayılan Program → Komponent), telefon + PC'den fotoğraflı giriş, örnek ürünler, online link | **Pazartesi 2026-12-07 sabahı** |
+| 2. Admin + veri girişi | Giriş, Admin/Editör rolleri, esnek veri modeli (varsayılan Program → Komponent), telefon + PC'den fotoğraflı giriş, örnek ürünler, online link | ✅ 2026-12-05 — yayında: https://obulutca.github.io/inoac-component-trainer/ |
 | 3. Antrenman testi | Veriden otomatik soru üretimi, ilk soru tipleri, oyun ekranı | Gelecek hafta |
 | 4. Admin ayarları | Yapı düzenleyici (seviye / alan / konu ekleme), benzer parçalar, doğrulama, Excel ile toplu yükleme | Gelecek hafta |
 | 5. Sınav + raporlar | Kapalı gelir, ayarlardan açılır | Sonra |
