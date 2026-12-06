@@ -92,3 +92,9 @@ export const IconUp = (p: IconProps) => (
 export const IconDown = (p: IconProps) => (
   <svg {...base(p)}><path d="M6 9l6 6 6-6" /></svg>
 )
+export const IconExam = (p: IconProps) => (
+  <svg {...base(p)}><path d="M9 4h6v3H9z" /><path d="M9 5.5H6v15h12v-15h-3" /><path d="M9 13l2 2 4-4.5" /></svg>
+)
+export const IconChart = (p: IconProps) => (
+  <svg {...base(p)}><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 16v-4M12 16V8M16 16v-6" /></svg>
+)

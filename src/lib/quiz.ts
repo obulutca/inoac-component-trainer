@@ -422,11 +422,11 @@ export interface Readiness {
   parents: Item[]
   children: number
   childrenWithPhoto: number
-  /** Questions a round can have right now (capped at 20). */
+  /** Questions a round can have right now (capped at `most`). */
   possible: number
 }
 
-export function readiness(data: QuizData, scope: string[]): Readiness | null {
+export function readiness(data: QuizData, scope: string[], most = 20): Readiness | null {
   const vs = views(data, [])
   const main = vs[0]
   if (!main) return null
@@ -438,6 +438,27 @@ export function readiness(data: QuizData, scope: string[]): Readiness | null {
     parents: [...main.parents].sort((a, b) => codeOf(a).localeCompare(codeOf(b))),
     children: children.length,
     childrenWithPhoto: children.filter((c) => c.photos.length > 0).length,
-    possible: buildRound(data, { count: 20, scope }).length,
+    possible: buildRound(data, { count: most, scope }).length,
+  }
+}
+
+/** What gets saved for one answer when exams or reports are on. */
+export function answerRecord(q: Question, picked: string | null) {
+  const right = q.options.find((o) => o.key === q.correct)
+  const chosen = picked === null ? undefined : q.options.find((o) => o.key === picked)
+  // The program the question is about, and the part it is about.
+  const parent = q.parent ?? (q.kind === 'which_parent' ? right?.item : undefined)
+  const subject = q.subject ?? (q.kind === 'part_on_parent' ? right?.item : undefined)
+  return {
+    kind: q.kind,
+    question: q.statement ?? q.title,
+    parent_id: parent?.id ?? null,
+    subject_id: subject?.id ?? null,
+    correct_id: right?.item?.id ?? null,
+    picked_id: chosen?.item?.id ?? null,
+    parent_label: parent ? codeOf(parent) : null,
+    correct_label: right?.label ?? null,
+    picked_label: chosen?.label ?? null,
+    is_right: picked === q.correct,
   }
 }

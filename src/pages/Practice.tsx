@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
+import { OperatorField } from '../components/OperatorField'
 import { IconAlert, IconPlay } from '../components/icons'
 import { Chip, ErrorBox, Loading, PageHeader } from '../components/ui'
 import { errorText, loadAllForQuiz } from '../lib/data'
 import { codeOf, prepareQuizData, readiness, type QuizData } from '../lib/quiz'
+import { passMarkOf, type Mode, type OperatorInput } from '../lib/results'
 import { useStructure } from '../lib/structure'
 
-const COUNTS = [5, 10, 20]
 const TIMES = [0, 10, 20, 30]
-const STORE = 'ct.practice'
+
+const MODES = {
+  practice: { counts: [5, 10, 20], count: 10, store: 'ct.practice', title: 'Practice', start: 'Start practice' },
+  exam: { counts: [10, 20, 30], count: 20, store: 'ct.exam', title: 'Exam', start: 'Start exam' },
+} as const
 
 interface Choice {
   scope: string[]
@@ -16,27 +21,46 @@ interface Choice {
   seconds: number
 }
 
-function loadChoice(): Choice {
+function loadChoice(mode: Mode): Choice {
+  const m = MODES[mode]
   try {
-    const c = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<Choice>
+    const c = JSON.parse(localStorage.getItem(m.store) ?? '{}') as Partial<Choice>
     return {
       scope: Array.isArray(c.scope) ? c.scope : [],
-      count: COUNTS.includes(c.count ?? 0) ? c.count! : 10,
+      count: (m.counts as readonly number[]).includes(c.count ?? 0) ? c.count! : m.count,
       seconds: TIMES.includes(c.seconds ?? -1) ? c.seconds! : 20,
     }
   } catch {
-    return { scope: [], count: 10, seconds: 20 }
+    return { scope: [], count: m.count, seconds: 20 }
   }
 }
 
-/** Start screen: the supervisor picks what to practise, then hands the screen to the operator. */
+/** What Play needs to know about who is answering (kept out of the address bar). */
+export interface PlayState {
+  operator?: OperatorInput
+}
+
 export function Practice() {
+  return <RoundStart key="practice" mode="practice" />
+}
+
+export function Exam() {
+  return <RoundStart key="exam" mode="exam" />
+}
+
+/** Start screen: the supervisor picks what to ask, then hands the screen to the operator. */
+function RoundStart({ mode }: { mode: Mode }) {
   const s = useStructure()
   const navigate = useNavigate()
+  const m = MODES[mode]
+  const exam = mode === 'exam'
+  const askOperator = exam || s.settings.reports_enabled === true
   const [data, setData] = useState<QuizData | null>(null)
   const [waiting, setWaiting] = useState(0)
   const [error, setError] = useState<string | null>(null)
-  const [choice, setChoice] = useState<Choice>(loadChoice)
+  const [choice, setChoice] = useState<Choice>(() => loadChoice(mode))
+  const [operator, setOperator] = useState<OperatorInput>({ name: '', badge: '' })
+  const [problem, setProblem] = useState<string | null>(null)
 
   useEffect(() => {
     if (s.loading) return
@@ -59,12 +83,12 @@ export function Practice() {
     const all = readiness(data, [])
     const valid = new Set(all?.parents.map((p) => p.id) ?? [])
     const scope = choice.scope.filter((id) => valid.has(id))
-    return { all, scope, now: readiness(data, scope) }
-  }, [data, choice.scope])
+    return { all, scope, now: readiness(data, scope, Math.max(...m.counts)) }
+  }, [data, choice.scope, m.counts])
 
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify(choice))
-  }, [choice])
+    localStorage.setItem(m.store, JSON.stringify(choice))
+  }, [choice, m.store])
 
   if (error) return <ErrorBox>{error}</ErrorBox>
   if (!data || !ready) return <Loading label="Getting questions ready…" />
@@ -81,23 +105,46 @@ export function Practice() {
     })
   }
 
+  const named = !!(operator.name.trim() || operator.badge.trim())
+
   function start() {
+    if (exam && !named) {
+      setProblem("Type the operator's name first.")
+      return
+    }
     const params = new URLSearchParams({ n: String(choice.count), t: String(choice.seconds) })
     if (scope.length) params.set('p', scope.join(','))
-    navigate(`/play?${params.toString()}`)
+    if (exam) params.set('m', 'exam')
+    const state: PlayState = askOperator && named ? { operator } : {}
+    navigate(`/play?${params.toString()}`, { state })
   }
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
       <PageHeader
-        title="Practice"
-        sub="Choose what to practise, then hand the screen to the operator and press Start. Questions are made from verified records."
+        title={m.title}
+        sub={
+          exam
+            ? `Type who is taking it, choose what to ask, then hand the screen over. Right or wrong is shown only at the end. Pass mark: ${passMarkOf(s.settings)}%.`
+            : 'Choose what to practise, then hand the screen to the operator and press Start. Questions are made from verified records.'
+        }
       />
 
       {!all ? (
         <ErrorBox>Practice needs a structure where one record type holds another (for example Program → Component).</ErrorBox>
       ) : (
         <section className="flex flex-col gap-5 rounded-3xl bg-panel p-4 sm:p-6">
+          {askOperator && (
+            <OperatorField
+              value={operator}
+              required={exam}
+              onChange={(v) => {
+                setOperator(v)
+                setProblem(null)
+              }}
+            />
+          )}
+
           <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <div className="font-extrabold">{all.parentLabel}</div>
@@ -122,7 +169,7 @@ export function Practice() {
             <div className="flex flex-col gap-2.5">
               <div className="font-extrabold">Questions</div>
               <div className="flex flex-wrap gap-2">
-                {COUNTS.map((n) => (
+                {m.counts.map((n) => (
                   <Chip key={n} selected={choice.count === n} onClick={() => setChoice((c) => ({ ...c, count: n }))}>
                     {n}
                   </Chip>
@@ -141,13 +188,14 @@ export function Practice() {
             </div>
           </div>
 
+          {problem && <ErrorBox>{problem}</ErrorBox>}
           <button
             type="button"
             onClick={start}
             disabled={possible === 0}
             className="flex h-16 w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-coral text-xl font-extrabold transition hover:bg-coral-deep disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <IconPlay size={26} /> Start practice
+            <IconPlay size={26} /> {m.start}
           </button>
 
           <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm text-mute">
@@ -161,20 +209,20 @@ export function Practice() {
 
       {all && possible === 0 && (
         <Notice>
-          Not enough verified records to make questions yet. Practice needs at least one verified {all.parentLabel.toLowerCase()}{' '}
+          Not enough verified records to make questions yet. {m.title} needs at least one verified {all.parentLabel.toLowerCase()}{' '}
           with {all.childLabel.toLowerCase()} on it, and at least four verified {all.childLabel.toLowerCase()} in total.
         </Notice>
       )}
       {all && possible > 0 && possible < choice.count && (
         <Notice>
           Only {possible} different questions can be made from {scope.length ? 'these' : 'the'} {all.parentLabel.toLowerCase()} right now,
-          so the round will be shorter. More {all.childLabel.toLowerCase()} and photos make more questions.
+          so the {exam ? 'exam' : 'round'} will be shorter. More {all.childLabel.toLowerCase()} and photos make more questions.
         </Notice>
       )}
       {waiting > 0 && (
         <p className="px-1 text-sm text-mute">
           {waiting} {waiting === 1 ? 'record is' : 'records are'} waiting for a check and {waiting === 1 ? 'is' : 'are'} not used
-          in practice yet.
+          in {exam ? 'exams' : 'practice'} yet.
         </p>
       )}
     </div>

@@ -1,6 +1,6 @@
 # Komponent Bilgi Testi — Plan
 
-Son güncelleme: 2026-12-05 (Faz 4 yayında)
+Son güncelleme: 2026-12-05 (Faz 5 yayında)
 
 ## Amaç
 Spoiler programlarında hangi komponentin (stud, clip, retainer…) kullanıldığını operatörlere
@@ -36,7 +36,7 @@ Telefonda ve PC'de aynı link çalışır.
 | 2. Admin + veri girişi | Giriş, Admin/Editör rolleri, esnek veri modeli (varsayılan Program → Komponent), telefon + PC'den fotoğraflı giriş, örnek ürünler, online link | ✅ 2026-12-05 — yayında: https://obulutca.github.io/inoac-component-trainer/ |
 | 3. Antrenman testi | Veriden otomatik soru üretimi, ilk soru tipleri, oyun ekranı | ✅ 2026-12-05 — yayında |
 | 4. Admin ayarları | Yapı düzenleyici (seviye / alan / konu ekleme), benzer parçalar, doğrulama, Excel ile toplu yükleme | ✅ 2026-12-05 — yayında |
-| 5. Sınav + raporlar | Kapalı gelir, ayarlardan açılır | Sonra |
+| 5. Sınav + raporlar | Kapalı gelir, ayarlardan açılır | ✅ 2026-12-05 — yayında (kapalı) |
 | 6. Ekstralar | "Nereye takılır?", eşleştirme oyunu, rozetler, çoklu dil | Sonra |
 
 ## İlk soru tipleri (Faz 3) — yapıldı
@@ -61,3 +61,14 @@ Antrenman hiçbir şey kaydetmez (sınav/rapor kapalı).
   Ya hepsi girer ya hiçbiri. Varsayılan: var olan kayıtlar değişmez; yeni kayıtlar Check'te bekler. Şablon ve mevcut veri CSV olarak indirilebilir.
 - **Yapı düzenleyici** (Ayarlar): yeni kayıt türü (örn. Fixture), yeni alan (metin / sayı / seçim listesi / evet-hayır), sıralama, silme;
   türler arası bağlantı (adetli/adetsiz). İçinde kayıt olan tür silinemez.
+
+## Faz 5 — yapıldı (ikisi de kapalı gelir; Ayarlar > Modes'tan açılır)
+- **Exam**: amir operatörün adını (ve varsa sicil no) yazar, programları/soru sayısını (10/20/30)/süreyi seçer, ekranı verir.
+  Sınavda doğru/yanlış gösterilmez, titreşim yok, cevaptan sonra kendiliğinden sonraki soruya geçer. Sonda: Geçti / Geçmedi,
+  kaçta kaç, yanlışların doğruları. Sonuç otomatik kaydedilir (bağlantı koparsa "Try again"). Geçme notu Ayarlar'da (varsayılan %80).
+- **Reports** (sadece admin): yetkinlik matrisi (operatör × program, % doğru, renkli), en çok karıştırılan parçalar
+  ("Mark as look-alikes" ile tek tıkla benzer parça eşi), en zor parçalar, tüm sonuçlar (detay + silme), operatör adı/sicil düzeltme.
+  Excel için CSV: sonuçlar, her cevap, matris.
+- Raporlar açıkken antrenmanda da operatör adı sorulur (isteğe bağlı); yazılırsa tur kaydedilir.
+- Operatörler giriş yapmaz (K-06). Sonuçları sadece admin görür; kaydetme veritabanında tek bir fonksiyonla yapılır
+  ve sınav/rapor kapalıysa kayıt reddedilir.

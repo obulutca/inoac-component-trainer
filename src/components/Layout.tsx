@@ -4,6 +4,8 @@ import { useAuth } from '../lib/auth'
 import { countWaiting, WAITING_CHANGED } from '../lib/data'
 import { quickAddType, useStructure } from '../lib/structure'
 import {
+  IconChart,
+  IconExam,
   IconLayers,
   IconLogout,
   IconMore,
@@ -86,6 +88,16 @@ export function Layout({ children }: { children: ReactNode }) {
           <NavLink to="/practice" className={({ isActive }) => sideLink(isActive)}>
             <IconPlay /> Practice
           </NavLink>
+          {structure.settings.exam_enabled === true && (
+            <NavLink to="/exam" className={({ isActive }) => sideLink(isActive)}>
+              <IconExam /> Exam
+            </NavLink>
+          )}
+          {isAdmin && structure.settings.reports_enabled === true && (
+            <NavLink to="/reports" className={({ isActive }) => sideLink(isActive)}>
+              <IconChart /> Reports
+            </NavLink>
+          )}
           {canEdit && (
             <NavLink to="/import" className={({ isActive }) => sideLink(isActive)}>
               <IconUpload /> Import

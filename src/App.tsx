@@ -1,4 +1,5 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router'
+import type { ReactNode } from 'react'
+import { HashRouter, Link, Navigate, Route, Routes } from 'react-router'
 import { Layout } from './components/Layout'
 import { ErrorBox, Loading } from './components/ui'
 import { AuthProvider, useAuth } from './lib/auth'
@@ -11,7 +12,8 @@ import { ItemList } from './pages/ItemList'
 import { Login } from './pages/Login'
 import { More } from './pages/More'
 import { Play } from './pages/Play'
-import { Practice } from './pages/Practice'
+import { Exam, Practice } from './pages/Practice'
+import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
 import { Users } from './pages/Users'
 import { Check } from './pages/Check'
@@ -37,6 +39,25 @@ function Signed() {
   )
 }
 
+/** Exam and Reports start switched off; their pages say so instead of disappearing. */
+function ModeGate({ on, name, children }: { on: (s: Record<string, unknown>) => boolean; name: string; children: ReactNode }) {
+  const s = useStructure()
+  const { isAdmin } = useAuth()
+  if (s.loading) return <Loading />
+  if (on(s.settings)) return <>{children}</>
+  return (
+    <div className="mx-auto flex max-w-xl flex-col items-center gap-3 rounded-3xl bg-panel px-6 py-14 text-center">
+      <div className="text-xl font-extrabold">{name} is switched off</div>
+      <p className="text-mute">{isAdmin ? 'Switch it on in Settings > Modes.' : 'An admin can switch it on in Settings.'}</p>
+      {isAdmin && (
+        <Link to="/settings" className="mt-2 rounded-2xl bg-panel2 px-4 py-3 font-bold hover:bg-line">
+          Open Settings
+        </Link>
+      )}
+    </div>
+  )
+}
+
 function WithMenu() {
   const { isAdmin, canEdit } = useAuth()
   return (
@@ -48,6 +69,24 @@ function WithMenu() {
         <Route path="/t/:typeKey/:id" element={<ItemDetail />} />
         <Route path="/t/:typeKey/:id/edit" element={canEdit ? <ItemForm /> : <Navigate to="/" replace />} />
         <Route path="/practice" element={<Practice />} />
+        <Route
+          path="/exam"
+          element={
+            <ModeGate name="Exam" on={(x) => x.exam_enabled === true}>
+              <Exam />
+            </ModeGate>
+          }
+        />
+        {isAdmin && (
+          <Route
+            path="/reports"
+            element={
+              <ModeGate name="Reports" on={(x) => x.reports_enabled === true}>
+                <Reports />
+              </ModeGate>
+            }
+          />
+        )}
         <Route path="/more" element={<More />} />
         <Route path="/import" element={canEdit ? <Import /> : <Navigate to="/" replace />} />
         {isAdmin && <Route path="/check" element={<Check />} />}

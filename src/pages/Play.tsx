@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { IconCheck, IconX } from '../components/icons'
 import { Logo } from '../components/Logo'
 import { Thumb } from '../components/Thumb'
 import { Button, Confirm, ErrorBox } from '../components/ui'
 import { errorText, loadAllForQuiz } from '../lib/data'
 import { resolveUrl } from '../lib/photos'
-import { buildRound, codeOf, prepareQuizData, type Option, type Question, type QuizData } from '../lib/quiz'
+import { answerRecord, buildRound, codeOf, prepareQuizData, type Option, type Question, type QuizData } from '../lib/quiz'
+import { operatorLabel, passMarkOf, saveAttempt, type OperatorInput, type SavedAttempt } from '../lib/results'
 import { useStructure } from '../lib/structure'
+import type { PlayState } from './Practice'
 
 interface Result {
   picked: string | null
@@ -16,7 +18,10 @@ interface Result {
 
 interface Answered extends Result {
   q: Question
+  ms: number
 }
+
+type SaveState = { status: 'off' } | { status: 'saving' } | { status: 'saved'; saved: SavedAttempt } | { status: 'failed'; message: string }
 
 /** Answer tiles in design B colours, by position. */
 const TILES = [
@@ -30,7 +35,8 @@ function readParams(sp: URLSearchParams) {
   const n = Math.min(50, Math.max(1, Number(sp.get('n')) || 10))
   const t = Math.min(120, Math.max(0, Number(sp.get('t')) || 0))
   const scope = (sp.get('p') ?? '').split(',').filter(Boolean)
-  return { n, t, scope }
+  const exam = sp.get('m') === 'exam'
+  return { n, t, scope, exam }
 }
 
 /** Warm the photo cache for the next question so it appears at once. */
@@ -49,12 +55,19 @@ function preload(q: Question | undefined) {
   }
 }
 
-/** Full-screen practice round: one question at a time, streak, optional timer, results. No points: it is for learning. */
+/**
+ * Full-screen round: one question at a time, optional timer, results. No points: it is for learning.
+ * Practice shows right or wrong after each answer. An exam does not: it moves on and shows everything at
+ * the end, then saves the result for the operator.
+ */
 export function Play() {
   const s = useStructure()
   const navigate = useNavigate()
+  const location = useLocation()
   const [sp] = useSearchParams()
-  const { n, t, scope } = useMemo(() => readParams(sp), [sp])
+  const { n, t, scope, exam } = useMemo(() => readParams(sp), [sp])
+  const operator = (location.state as PlayState | null)?.operator
+  const home = exam ? '/exam' : '/practice'
 
   const [data, setData] = useState<QuizData | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -67,7 +80,10 @@ export function Play() {
   const [finished, setFinished] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [left, setLeft] = useState(t * 1000)
+  const [save, setSave] = useState<SaveState>({ status: 'off' })
   const deadline = useRef(0)
+  const shownAt = useRef(0)
+  const startedAt = useRef(new Date().toISOString())
 
   useEffect(() => {
     if (s.loading) return
@@ -89,6 +105,8 @@ export function Play() {
     setStreak(0)
     setBestStreak(0)
     setFinished(false)
+    setSave({ status: 'off' })
+    startedAt.current = new Date().toISOString()
     window.scrollTo(0, 0)
   }, [data, n, scope])
 
@@ -102,6 +120,7 @@ export function Play() {
   useEffect(() => {
     if (!round || !q) return
     deadline.current = Date.now() + t * 1000
+    shownAt.current = Date.now()
     setLeft(t * 1000)
     preload(round[index + 1])
   }, [round, q, index, t])
@@ -112,12 +131,43 @@ export function Play() {
       const right = key === q.correct
       const r = { picked: key, right }
       setResult(r)
-      setAnswers((a) => [...a, { ...r, q }])
+      setAnswers((a) => [...a, { ...r, q, ms: Date.now() - shownAt.current }])
       setStreak((v) => (right ? v + 1 : 0))
       if (right) setBestStreak((b) => Math.max(b, streak + 1))
-      if (!right) navigator.vibrate?.([60, 40, 60])
+      // In an exam the phone must not give the answer away.
+      if (!right && !exam) navigator.vibrate?.([60, 40, 60])
     },
-    [q, result, streak],
+    [q, result, streak, exam],
+  )
+
+  /** Saves the finished round for the operator (exams always; practice only when an operator was named). */
+  const store = useCallback(
+    async (list: Answered[], who: OperatorInput) => {
+      if (!data || !list.length) return
+      setSave({ status: 'saving' })
+      try {
+        const scopeLabel = scope.length
+          ? scope
+              .map((id) => data.items.get(id))
+              .filter((i) => !!i)
+              .map((i) => codeOf(i!))
+              .join(', ')
+          : 'All'
+        const saved = await saveAttempt({
+          mode: exam ? 'exam' : 'practice',
+          operator: who,
+          scope,
+          scopeLabel,
+          seconds: t,
+          startedAt: startedAt.current,
+          answers: list.map((a, i) => ({ seq: i + 1, ...answerRecord(a.q, a.picked), ms: Math.round(a.ms) })),
+        })
+        setSave({ status: 'saved', saved })
+      } catch (e) {
+        setSave({ status: 'failed', message: errorText(e) })
+      }
+    },
+    [data, scope, exam, t],
   )
 
   // Timer: when it runs out the question counts as missed.
@@ -135,13 +185,21 @@ export function Play() {
     if (!round) return
     if (index + 1 >= round.length) {
       setFinished(true)
+      if (operator) void store(answers, operator)
       window.scrollTo(0, 0)
       return
     }
     setIndex((i) => i + 1)
     setResult(null)
     window.scrollTo(0, 0)
-  }, [round, index])
+  }, [round, index, operator, store, answers])
+
+  // Exam: no feedback, so move on by itself a moment after the answer.
+  useEffect(() => {
+    if (!exam || !result) return
+    const id = window.setTimeout(next, 450)
+    return () => window.clearTimeout(id)
+  }, [exam, result, next])
 
   // Keyboard on PC: 1-4 (or T / F) to answer, Enter or Space for the next question.
   useEffect(() => {
@@ -151,25 +209,28 @@ export function Play() {
         const i = Number(e.key) - 1
         if (i >= 0 && i < q.options.length) answer(q.options[i].key)
         if (q.layout === 'truefalse' && (e.key === 't' || e.key === 'f')) answer(e.key === 't' ? 'true' : 'false')
-      } else if (e.key === 'Enter' || e.key === ' ') {
+      } else if (!exam && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault()
         next()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [q, result, finished, leaving, answer, next])
+  }, [q, result, finished, leaving, answer, next, exam])
 
   function close() {
     if (answers.length > 0 && !finished) setLeaving(true)
-    else navigate('/practice')
+    else navigate(home)
   }
+
+  // An exam needs to know who is taking it; reloading the page loses that.
+  if (exam && !operator) return <Navigate to="/exam" replace />
 
   if (error)
     return (
       <Shell>
         <ErrorBox>{error}</ErrorBox>
-        <Button onClick={() => navigate('/practice')}>Back to practice</Button>
+        <Button onClick={() => navigate(home)}>Back</Button>
       </Shell>
     )
 
@@ -191,15 +252,27 @@ export function Play() {
         <div className="flex flex-col items-center gap-4 py-16 text-center">
           <h1 className="text-[28px] font-extrabold">No questions yet</h1>
           <p className="text-mute">There are not enough verified records for these choices. Add parts, photos and checks first.</p>
-          <Button variant="primary" onClick={() => navigate('/practice')}>
-            Back to practice
+          <Button variant="primary" onClick={() => navigate(home)}>
+            Back
           </Button>
         </div>
       </Shell>
     )
 
   if (finished)
-    return <Results answers={answers} bestStreak={bestStreak} onAgain={startRound} onDone={() => navigate('/practice')} />
+    return (
+      <Results
+        answers={answers}
+        bestStreak={bestStreak}
+        exam={exam}
+        operator={operator}
+        passMark={save.status === 'saved' && save.saved.pass_mark !== null ? save.saved.pass_mark : passMarkOf(s.settings)}
+        save={save}
+        onRetry={() => operator && void store(answers, operator)}
+        onAgain={exam ? () => navigate('/exam') : startRound}
+        onDone={() => navigate(home)}
+      />
+    )
 
   if (!q) return null
   const timed = t > 0
@@ -207,18 +280,19 @@ export function Play() {
 
   return (
     <div className="min-h-[100dvh]">
-      <div className={`mx-auto flex w-full max-w-3xl flex-col px-4 pt-3 ${result ? 'pb-80' : 'pb-10'}`}>
+      <div className={`mx-auto flex w-full max-w-3xl flex-col px-4 pt-3 ${result && !exam ? 'pb-80' : 'pb-10'}`}>
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={close}
-            aria-label="Close practice"
+            aria-label={exam ? 'Close exam' : 'Close practice'}
             className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-panel2 hover:bg-line"
           >
             <IconX size={18} />
           </button>
           <div className="text-[17px] font-bold" aria-live="polite">
+            {exam && <span className="mr-2 rounded-full bg-sun px-2.5 py-0.5 text-sm font-extrabold text-[#241a00]">EXAM</span>}
             {index + 1} of {round.length}
           </div>
           <div className="h-11 w-11 shrink-0" aria-hidden="true" />
@@ -236,7 +310,7 @@ export function Play() {
         </div>
 
         {/* Program and streak */}
-        <div className={`flex items-center gap-2 ${q.parent || streak >= 2 ? 'mt-4 min-h-9' : ''}`}>
+        <div className={`flex items-center gap-2 ${q.parent || (!exam && streak >= 2) ? 'mt-4 min-h-9' : ''}`}>
           {q.parent && (
             <>
               <span className="flex h-9 items-center rounded-full bg-white px-3.5 text-lg font-extrabold text-ground">
@@ -245,7 +319,7 @@ export function Play() {
               {q.parent.name && <span className="truncate text-[15px] font-medium text-[#dfe4ff]">{q.parent.name}</span>}
             </>
           )}
-          {streak >= 2 && (
+          {!exam && streak >= 2 && (
             <span className="ml-auto flex shrink-0 items-center gap-1 text-[15px] font-bold text-sun-soft">
               <Flame /> Streak ×{streak}
             </span>
@@ -281,7 +355,7 @@ export function Play() {
             </div>
           )}
 
-          <Answers q={q} result={result} onPick={answer} />
+          <Answers q={q} result={result} hideTruth={exam} onPick={answer} />
 
           {!result && (
             <p className="mt-5 text-center font-medium text-[#dfe4ff]">
@@ -291,14 +365,14 @@ export function Play() {
         </div>
       </div>
 
-      {result && <Feedback q={q} result={result} last={index + 1 >= round.length} onNext={next} />}
+      {result && !exam && <Feedback q={q} result={result} last={index + 1 >= round.length} onNext={next} />}
 
       {leaving && (
         <Confirm
-          title="End this round?"
-          body="You will go back to the practice start."
-          confirmLabel="End round"
-          onConfirm={() => navigate('/practice')}
+          title={exam ? 'End this exam?' : 'End this round?'}
+          body={exam ? 'Nothing is saved. You go back to the exam start.' : 'You will go back to the practice start.'}
+          confirmLabel={exam ? 'End exam' : 'End round'}
+          onConfirm={() => navigate(home)}
           onClose={() => setLeaving(false)}
         />
       )}
@@ -310,7 +384,17 @@ function Shell({ children }: { children: ReactNode }) {
   return <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-4 px-4 py-8">{children}</div>
 }
 
-function Answers({ q, result, onPick }: { q: Question; result: Result | null; onPick: (key: string) => void }) {
+function Answers({
+  q,
+  result,
+  hideTruth,
+  onPick,
+}: {
+  q: Question
+  result: Result | null
+  hideTruth: boolean
+  onPick: (key: string) => void
+}) {
   return (
     <div
       className={`grid gap-3 ${q.layout === 'text' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'} ${
@@ -320,27 +404,44 @@ function Answers({ q, result, onPick }: { q: Question; result: Result | null; on
       aria-label="Answers"
     >
       {q.options.map((o, i) => (
-        <AnswerTile key={o.key} q={q} o={o} i={i} result={result} onPick={onPick} />
+        <AnswerTile key={o.key} q={q} o={o} i={i} result={result} hideTruth={hideTruth} onPick={onPick} />
       ))}
     </div>
   )
 }
 
-function AnswerTile({ q, o, i, result, onPick }: { q: Question; o: Option; i: number; result: Result | null; onPick: (key: string) => void }) {
+function AnswerTile({
+  q,
+  o,
+  i,
+  result,
+  hideTruth,
+  onPick,
+}: {
+  q: Question
+  o: Option
+  i: number
+  result: Result | null
+  hideTruth: boolean
+  onPick: (key: string) => void
+}) {
   const isRight = o.key === q.correct
   const isPicked = result?.picked === o.key
   const tf = q.layout === 'truefalse'
   const tile = tf ? (o.key === 'true' ? TILES[3] : TILES[0]) : TILES[i % 4]
 
   let state = 'border-transparent hover:brightness-110 active:scale-[.98]'
-  if (result) {
+  if (result && hideTruth) {
+    // Exam: only show which one was tapped, never whether it was right.
+    state = isPicked ? 'border-white scale-[.98]' : 'border-transparent opacity-35'
+  } else if (result) {
     if (isRight) state = 'border-white ct-pop'
     else if (isPicked) state = 'border-white ct-shake'
     else state = 'border-transparent opacity-35'
   }
 
   const badge =
-    result && (isRight || isPicked) ? (
+    result && !hideTruth && (isRight || isPicked) ? (
       <span
         className={`absolute -top-2 -right-2 z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white ${
           isRight ? 'bg-jade' : 'bg-[#b8322b]'
@@ -444,36 +545,61 @@ function Feedback({ q, result, last, onNext }: { q: Question; result: Result; la
 function Results({
   answers,
   bestStreak,
+  exam,
+  operator,
+  passMark,
+  save,
+  onRetry,
   onAgain,
   onDone,
 }: {
   answers: Answered[]
   bestStreak: number
+  exam: boolean
+  operator?: OperatorInput
+  passMark: number
+  save: SaveState
+  onRetry: () => void
   onAgain: () => void
   onDone: () => void
 }) {
   const right = answers.filter((a) => a.right).length
   const total = answers.length
   const share = total ? right / total : 0
+  const percent = Math.round(share * 100)
+  const passed = right * 100 >= passMark * total
   const stars = share >= 0.9 ? 3 : share >= 0.7 ? 2 : share >= 0.4 ? 1 : 0
   const misses = answers.filter((a) => !a.right)
+  const name = operator?.name.trim() ?? ''
+  const badge = operator?.badge.trim() ?? ''
+  const who = operator ? (name ? operatorLabel({ name, badge: badge || null }) : badge) : null
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-5 px-4 py-8">
       <div className="relative flex flex-col items-center gap-2 overflow-hidden rounded-3xl bg-panel p-6 text-center">
-        {stars >= 2 && <Confetti />}
-        <div className="text-sm font-extrabold tracking-wide text-sun-soft uppercase">Round complete</div>
-        <div className="flex gap-1.5" aria-label={`${stars} of 3 stars`}>
-          {[0, 1, 2].map((i) => (
-            <Star key={i} size={40} dim={i >= stars} />
-          ))}
-        </div>
+        {(exam ? passed : stars >= 2) && <Confetti />}
+        <div className="text-sm font-extrabold tracking-wide text-sun-soft uppercase">{exam ? 'Exam complete' : 'Round complete'}</div>
+        {who && <div className="text-lg font-bold [overflow-wrap:anywhere]">{who}</div>}
+        {exam ? (
+          <div
+            className={`ct-bump mt-1 rounded-full px-5 py-1.5 text-2xl font-extrabold ${passed ? 'bg-jade text-white' : 'bg-[#b8322b] text-white'}`}
+          >
+            {passed ? 'Passed' : 'Not passed'}
+          </div>
+        ) : (
+          <div className="flex gap-1.5" aria-label={`${stars} of 3 stars`}>
+            {[0, 1, 2].map((i) => (
+              <Star key={i} size={40} dim={i >= stars} />
+            ))}
+          </div>
+        )}
         <div className="ct-bump text-5xl font-extrabold tabular-nums">
           {right} of {total}
         </div>
         <div className="text-lg">
-          correct{bestStreak >= 2 ? ` · best streak ${bestStreak}` : ''}
+          {exam ? `correct · ${percent}% · pass mark ${passMark}%` : `correct${bestStreak >= 2 ? ` · best streak ${bestStreak}` : ''}`}
         </div>
+        <SaveLine save={save} onRetry={onRetry} />
       </div>
 
       {misses.length > 0 ? (
@@ -489,7 +615,7 @@ function Results({
                 <div className="min-w-0">
                   <div className="font-bold [overflow-wrap:anywhere]">{q.statement ?? q.title}</div>
                   <div className="text-sm text-mute">
-                    {picked === null ? 'No answer in time. ' : wrong && q.layout !== 'truefalse' ? `You said ${wrong.label}. ` : ''}
+                    {picked === null ? 'No answer in time. ' : wrong ? `You said ${wrong.label}. ` : ''}
                     {q.explain}
                     {picked && q.tips?.[picked] ? ` Careful: ${q.tips[picked]}` : ''}
                   </div>
@@ -499,17 +625,38 @@ function Results({
           })}
         </section>
       ) : (
-        <div className="rounded-3xl bg-jade p-4 text-center text-lg font-bold">Perfect round. Every answer was right.</div>
+        <div className="rounded-3xl bg-jade p-4 text-center text-lg font-bold">
+          {exam ? 'Every answer was right.' : 'Perfect round. Every answer was right.'}
+        </div>
       )}
 
       <div className="flex flex-col gap-3 sm:flex-row">
-        <Button variant="primary" className="h-14 flex-1 text-lg" onClick={onAgain}>
-          Play again
+        <Button variant="primary" className="h-14 flex-1 text-lg" disabled={save.status === 'saving'} onClick={onAgain}>
+          {exam ? 'Next exam' : 'Play again'}
         </Button>
-        <Button className="h-14 flex-1 text-lg" onClick={onDone}>
-          Back to practice
+        <Button className="h-14 flex-1 text-lg" disabled={save.status === 'saving'} onClick={onDone}>
+          {exam ? 'Done' : 'Back to practice'}
         </Button>
       </div>
+    </div>
+  )
+}
+
+function SaveLine({ save, onRetry }: { save: SaveState; onRetry: () => void }) {
+  if (save.status === 'off') return null
+  if (save.status === 'saving') return <div className="mt-1 animate-pulse text-mute">Saving the result…</div>
+  if (save.status === 'saved')
+    return (
+      <div className="mt-1 flex items-center gap-1.5 font-bold text-jade-bright">
+        <IconCheck size={18} /> Result saved
+      </div>
+    )
+  return (
+    <div className="mt-2 flex w-full flex-col items-center gap-2 text-left">
+      <ErrorBox>The result is not saved yet. {save.message}</ErrorBox>
+      <Button variant="azure" onClick={onRetry}>
+        Try again
+      </Button>
     </div>
   )
 }
