@@ -117,3 +117,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ct-pop, .ct-shake, .ct-rise, .ct-bump, .ct-in, .ct-confetti > * { animation: none; }
 }
+.pt-safe-head {
+  padding-top: max(22px, calc(env(safe-area-inset-top) + 10px));
+}
