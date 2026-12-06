@@ -1,6 +1,6 @@
 # Komponent Bilgi Testi — Plan
 
-Son güncelleme: 2026-12-05 (Faz 3 yayında)
+Son güncelleme: 2026-12-05 (Faz 4 yayında)
 
 ## Amaç
 Spoiler programlarında hangi komponentin (stud, clip, retainer…) kullanıldığını operatörlere
@@ -20,11 +20,13 @@ Telefonda ve PC'de aynı link çalışır.
 | K-08 | Teknoloji Claude'un kararı: React + TypeScript + Tailwind (telefona yüklenebilir web uygulaması), Supabase (veritabanı, giriş, fotoğraf deposu), kod kişisel GitHub'da. |
 | K-09 | Sisteme sadece şifreyle girilir; herkese açık demo linki yok (parça fotoğrafları gizli olabilir). |
 | K-10 | Ekran yazıları İngilizce (operatörler için). Osman ile konuşma Türkçe. |
-| K-11 | Tasarım: **B — Yarışma** (koyu kobalt zemin, 4 renkli cevap kutusu, puan, konfeti). Osman koyu temayı sevdiği için admin ekranları da koyu kobalt. Tasarım panosu: https://claude.ai/artifact/9dtctRjTFvVvbmmYS6MEX5 |
+| K-11 | Tasarım: **B — Yarışma** (koyu kobalt zemin, 4 renkli cevap kutusu, konfeti). Osman koyu temayı sevdiği için admin ekranları da koyu kobalt. Tasarım panosu: https://claude.ai/artifact/9dtctRjTFvVvbmmYS6MEX5 |
 | K-12 | Hesaplar: herkes uygulamada kendi hesabını açar, **admin onaylayana kadar hiçbir şey göremez** (rol: pending → viewer / editor / admin). İlk açılan hesap otomatik admin olur. |
 | K-13 | Fotoğraflar telefonda/PC'de yüklenmeden önce küçültülür (büyük: 1600 px, küçük: 400 px). Depo özeldir; fotoğraflar sadece giriş yapmış kullanıcılara süreli linkle gösterilir. |
 | K-14 | Örnek veriler `DEMO-` ile başlar ve Ayarlar'dan tek tuşla silinir. |
 | K-15 | Logo: INOAC Exterior Systems logosu (Osman ekledi), olduğu gibi beyaz bir plaka üzerinde; uygulama simgesi de bu logodan. E-posta onayı kapalı, yeni hesapları admin onaylıyor. |
+| K-16 | Antrenmanda **puan gösterilmez** (Osman: "gerek yok"). Sadece doğru/yanlış, seri ve sonda "10'da 8 doğru" + yıldız. |
+| K-17 | Excel yükleme için dış paket kullanılmaz (tedarik zinciri riski); .xlsx tarayıcının kendi araçlarıyla okunur. |
 
 ## Fazlar
 | Faz | İçerik | Durum / hedef |
@@ -33,7 +35,7 @@ Telefonda ve PC'de aynı link çalışır.
 | 1. Tasarım | Görsel seçenekler, Osman seçer | ✅ 2026-12-05 — B |
 | 2. Admin + veri girişi | Giriş, Admin/Editör rolleri, esnek veri modeli (varsayılan Program → Komponent), telefon + PC'den fotoğraflı giriş, örnek ürünler, online link | ✅ 2026-12-05 — yayında: https://obulutca.github.io/inoac-component-trainer/ |
 | 3. Antrenman testi | Veriden otomatik soru üretimi, ilk soru tipleri, oyun ekranı | ✅ 2026-12-05 — yayında |
-| 4. Admin ayarları | Yapı düzenleyici (seviye / alan / konu ekleme), benzer parçalar, doğrulama, Excel ile toplu yükleme | Gelecek hafta |
+| 4. Admin ayarları | Yapı düzenleyici (seviye / alan / konu ekleme), benzer parçalar, doğrulama, Excel ile toplu yükleme | ✅ 2026-12-05 — yayında |
 | 5. Sınav + raporlar | Kapalı gelir, ayarlardan açılır | Sonra |
 | 6. Ekstralar | "Nereye takılır?", eşleştirme oyunu, rozetler, çoklu dil | Sonra |
 
@@ -45,7 +47,17 @@ Telefonda ve PC'de aynı link çalışır.
 - Kaç adet?
 
 Kurallar: sadece doğrulanmış (Verified) kayıtlar kullanılır. Yanlış şıklar önce benzer parçalardan seçilir
-(aynı tip alanı, örn. iki klips). Puan: doğru cevap 100 + süre bonusu (en çok 50) + seri bonusu (en çok 50).
+(önce "Looks like" ile eşlenmiş parçalar, sonra aynı tip alanı, örn. iki klips). Yanlışlıkla benzer parça
+seçilirse "Careful: …" ipucu gösterilir.
 Başlangıç ekranında programlar, soru sayısı (5/10/20) ve soru süresi (kapalı/10/20/30 sn) seçilir.
-Oyun tam ekran açılır (menü yok). Sonuç ekranı: yıldız, puan, en iyi seri, cihazdaki en iyi skor, yanlışların doğru cevapları.
+Oyun tam ekran açılır (menü yok). Puan yok (K-16). Sonuç ekranı: kaçta kaç doğru, yıldız, en iyi seri, yanlışların doğru cevapları.
 Antrenman hiçbir şey kaydetmez (sınav/rapor kapalı).
+
+## Faz 4 — yapıldı
+- **Check** (sadece admin): editörlerin eklediği/değiştirdiği kayıtlar burada bekler; tek tek veya toplu doğrulanır. Menüde bekleyen sayısı görünür.
+- **Looks like**: her kayıt sayfasında birbirine benzeyen parçalar eşlenir ve "nasıl ayırt edilir" ipucu yazılır.
+- **Import** (editör + admin): Excel (.xlsx) veya CSV yüklenir ya da Excel'den kopyalanıp yapıştırılır. Bir satır = bir program + bir parça + adet.
+  Sütun adları esnek (Program, Part No, Qty, Description…). Önce önizleme: yeni program/parça/bağlantı, adet değişikliği, atlanan satırlar.
+  Ya hepsi girer ya hiçbiri. Varsayılan: var olan kayıtlar değişmez; yeni kayıtlar Check'te bekler. Şablon ve mevcut veri CSV olarak indirilebilir.
+- **Yapı düzenleyici** (Ayarlar): yeni kayıt türü (örn. Fixture), yeni alan (metin / sayı / seçim listesi / evet-hayır), sıralama, silme;
+  türler arası bağlantı (adetli/adetsiz). İçinde kayıt olan tür silinemez.

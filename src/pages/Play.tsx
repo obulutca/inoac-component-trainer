@@ -8,12 +8,10 @@ import { errorText, loadAllForQuiz } from '../lib/data'
 import { resolveUrl } from '../lib/photos'
 import { buildRound, codeOf, prepareQuizData, type Option, type Question, type QuizData } from '../lib/quiz'
 import { useStructure } from '../lib/structure'
-import { bestKey } from './Practice'
 
 interface Result {
   picked: string | null
   right: boolean
-  points: number
 }
 
 interface Answered extends Result {
@@ -51,7 +49,7 @@ function preload(q: Question | undefined) {
   }
 }
 
-/** Full-screen practice round: one question at a time, points, streak, optional timer, results. */
+/** Full-screen practice round: one question at a time, streak, optional timer, results. No points: it is for learning. */
 export function Play() {
   const s = useStructure()
   const navigate = useNavigate()
@@ -64,12 +62,10 @@ export function Play() {
   const [index, setIndex] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
   const [answers, setAnswers] = useState<Answered[]>([])
-  const [score, setScore] = useState(0)
   const [streak, setStreak] = useState(0)
   const [bestStreak, setBestStreak] = useState(0)
   const [finished, setFinished] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  const [best, setBest] = useState({ before: 0, isNew: false })
   const [left, setLeft] = useState(t * 1000)
   const deadline = useRef(0)
 
@@ -77,7 +73,7 @@ export function Play() {
     if (s.loading) return
     let alive = true
     loadAllForQuiz()
-      .then(({ items, links }) => alive && setData(prepareQuizData(s.types, s.fields, s.relations, items, links)))
+      .then(({ items, links, similar }) => alive && setData(prepareQuizData(s.types, s.fields, s.relations, items, links, similar)))
       .catch((e) => alive && setError(errorText(e)))
     return () => {
       alive = false
@@ -90,7 +86,6 @@ export function Play() {
     setIndex(0)
     setResult(null)
     setAnswers([])
-    setScore(0)
     setStreak(0)
     setBestStreak(0)
     setFinished(false)
@@ -115,17 +110,14 @@ export function Play() {
     (key: string | null) => {
       if (!q || result) return
       const right = key === q.correct
-      const timeBonus = t > 0 ? Math.round((50 * Math.max(0, deadline.current - Date.now())) / (t * 1000)) : 0
-      const points = right ? 100 + timeBonus + Math.min(50, streak * 10) : 0
-      const r = { picked: key, right, points }
+      const r = { picked: key, right }
       setResult(r)
       setAnswers((a) => [...a, { ...r, q }])
-      setScore((v) => v + points)
       setStreak((v) => (right ? v + 1 : 0))
       if (right) setBestStreak((b) => Math.max(b, streak + 1))
       if (!right) navigator.vibrate?.([60, 40, 60])
     },
-    [q, result, t, streak],
+    [q, result, streak],
   )
 
   // Timer: when it runs out the question counts as missed.
@@ -142,10 +134,6 @@ export function Play() {
   const next = useCallback(() => {
     if (!round) return
     if (index + 1 >= round.length) {
-      const key = bestKey(n, t)
-      const before = Number(localStorage.getItem(key) ?? 0)
-      if (score > before) localStorage.setItem(key, String(score))
-      setBest({ before, isNew: score > before && score > 0 })
       setFinished(true)
       window.scrollTo(0, 0)
       return
@@ -153,7 +141,7 @@ export function Play() {
     setIndex((i) => i + 1)
     setResult(null)
     window.scrollTo(0, 0)
-  }, [round, index, n, t, score])
+  }, [round, index])
 
   // Keyboard on PC: 1-4 (or T / F) to answer, Enter or Space for the next question.
   useEffect(() => {
@@ -211,7 +199,7 @@ export function Play() {
     )
 
   if (finished)
-    return <Results answers={answers} score={score} bestStreak={bestStreak} best={best} onAgain={startRound} onDone={() => navigate('/practice')} />
+    return <Results answers={answers} bestStreak={bestStreak} onAgain={startRound} onDone={() => navigate('/practice')} />
 
   if (!q) return null
   const timed = t > 0
@@ -233,13 +221,7 @@ export function Play() {
           <div className="text-[17px] font-bold" aria-live="polite">
             {index + 1} of {round.length}
           </div>
-          <div
-            key={score}
-            className="ct-bump flex h-11 items-center gap-1.5 rounded-full bg-white px-3.5 text-[17px] font-extrabold text-ground"
-            aria-label={`Score ${score}`}
-          >
-            <Star /> {score.toLocaleString('en-US')}
-          </div>
+          <div className="h-11 w-11 shrink-0" aria-hidden="true" />
         </div>
 
         {/* Timer or progress */}
@@ -314,7 +296,7 @@ export function Play() {
       {leaving && (
         <Confirm
           title="End this round?"
-          body="The score of this round will not be kept."
+          body="You will go back to the practice start."
           confirmLabel="End round"
           onConfirm={() => navigate('/practice')}
           onClose={() => setLeaving(false)}
@@ -429,14 +411,22 @@ function Feedback({ q, result, last, onNext }: { q: Question; result: Result; la
           }`}
         >
           {result.right && <Confetti />}
-          <div className="flex items-baseline gap-2.5">
-            <span className="text-[34px] leading-none font-extrabold">+{result.points}</span>
-            <span className="text-lg font-bold">{heading}</span>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20">
+              {result.right ? <IconCheck size={22} /> : <IconX size={22} />}
+            </span>
+            <span className="text-[28px] leading-none font-extrabold">{heading}</span>
           </div>
           <p className="font-medium">
             {!result.right && picked && q.layout !== 'truefalse' ? `${picked.label} is not right. ` : ''}
             {q.explain}
           </p>
+          {!result.right && result.picked && q.tips?.[result.picked] && (
+            <p className="rounded-xl bg-black/20 px-3 py-2 font-bold">
+              <span className="text-sun-soft">Careful: </span>
+              {q.tips[result.picked]}
+            </p>
+          )}
           <button
             ref={button}
             type="button"
@@ -453,16 +443,12 @@ function Feedback({ q, result, last, onNext }: { q: Question; result: Result; la
 
 function Results({
   answers,
-  score,
   bestStreak,
-  best,
   onAgain,
   onDone,
 }: {
   answers: Answered[]
-  score: number
   bestStreak: number
-  best: { before: number; isNew: boolean }
   onAgain: () => void
   onDone: () => void
 }) {
@@ -482,15 +468,12 @@ function Results({
             <Star key={i} size={40} dim={i >= stars} />
           ))}
         </div>
-        <div className="ct-bump text-6xl font-extrabold tabular-nums">{score.toLocaleString('en-US')}</div>
-        <div className="text-lg">
-          {right} of {total} correct{bestStreak >= 2 ? ` · best streak ${bestStreak}` : ''}
+        <div className="ct-bump text-5xl font-extrabold tabular-nums">
+          {right} of {total}
         </div>
-        {best.isNew ? (
-          <div className="mt-1 rounded-full bg-sun px-3.5 py-1 font-extrabold text-[#241a00]">New best on this device!</div>
-        ) : best.before > 0 ? (
-          <div className="text-mute">Best on this device: {best.before.toLocaleString('en-US')}</div>
-        ) : null}
+        <div className="text-lg">
+          correct{bestStreak >= 2 ? ` · best streak ${bestStreak}` : ''}
+        </div>
       </div>
 
       {misses.length > 0 ? (
@@ -508,6 +491,7 @@ function Results({
                   <div className="text-sm text-mute">
                     {picked === null ? 'No answer in time. ' : wrong && q.layout !== 'truefalse' ? `You said ${wrong.label}. ` : ''}
                     {q.explain}
+                    {picked && q.tips?.[picked] ? ` Careful: ${q.tips[picked]}` : ''}
                   </div>
                 </div>
               </div>

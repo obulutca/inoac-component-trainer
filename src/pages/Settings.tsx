@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { StructureEditor } from '../components/StructureEditor'
 import { Button, Confirm, ErrorBox, PageHeader } from '../components/ui'
 import { countSamples, deleteSampleData, errorText } from '../lib/data'
 import { useStructure } from '../lib/structure'
@@ -49,27 +50,7 @@ export function Settings() {
         </div>
       </section>
 
-      <section className="rounded-3xl bg-panel p-5">
-        <h2 className="text-xl font-extrabold">Structure</h2>
-        <p className="mt-1 text-mute">What kinds of records exist and how they connect. Editing this here comes in a later step.</p>
-        <div className="mt-4 flex flex-col gap-3">
-          {s.types.map((t) => (
-            <div key={t.id} className="rounded-2xl bg-deep p-4">
-              <div className="text-lg font-extrabold">{t.label_plural}</div>
-              <div className="mt-1 text-sm text-mute">
-                Fields: {t.code_label}, Name
-                {s.fieldsOf(t.id).map((f) => `, ${f.label}${f.kind === 'choice' ? ` (${f.options.join(' / ')})` : ''}`)}
-              </div>
-              {s.childRelations(t.id).map((r) => (
-                <div key={r.id} className="mt-1 text-sm text-mute">
-                  Holds: {s.typeById(r.child_type_id)?.label_plural}
-                  {r.has_qty ? ', with quantity' : ''}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </section>
+      <StructureEditor />
 
       <section className="rounded-3xl bg-panel p-5">
         <h2 className="text-xl font-extrabold">Sample data</h2>

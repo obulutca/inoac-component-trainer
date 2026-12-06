@@ -3,7 +3,7 @@
  * Works on any relation type (default: Program -> Component); only verified records are used.
  * Wrong answers are picked from look-alikes first (same type and same choice fields, e.g. two clips).
  */
-import type { EntityType, FieldDef, Item, Link, RelationType } from './types'
+import type { EntityType, FieldDef, Item, Link, RelationType, Similar } from './types'
 
 export type QuestionKind = 'part_on_parent' | 'identify' | 'which_parent' | 'true_false' | 'quantity'
 export type OptionLayout = 'photos' | 'text' | 'numbers' | 'truefalse'
@@ -30,6 +30,8 @@ export interface Question {
   options: Option[]
   correct: string
   explain: string
+  /** Extra words for a wrong answer that is a known look-alike of the right one (by option key). */
+  tips?: Record<string, string>
 }
 
 export interface QuizData {
@@ -40,6 +42,8 @@ export interface QuizData {
   items: Map<string, Item>
   /** Links whose both ends are verified. */
   links: Link[]
+  /** Look-alike pairs between verified records: id -> (other id -> tip). */
+  similar: Map<string, Map<string, string | null>>
 }
 
 export interface RoundOptions {
@@ -62,10 +66,39 @@ export function prepareQuizData(
   relations: RelationType[],
   allItems: Item[],
   allLinks: Link[],
+  pairs: Similar[] = [],
 ): QuizData {
   const items = new Map(allItems.filter((i) => i.status === 'verified').map((i) => [i.id, i]))
   const links = allLinks.filter((l) => items.has(l.parent_id) && items.has(l.child_id))
-  return { types, fields, relations, items, links }
+  const similar = new Map<string, Map<string, string | null>>()
+  for (const p of pairs) {
+    if (!items.has(p.a_id) || !items.has(p.b_id)) continue
+    for (const [x, y] of [
+      [p.a_id, p.b_id],
+      [p.b_id, p.a_id],
+    ]) {
+      if (!similar.has(x)) similar.set(x, new Map())
+      similar.get(x)!.set(y, p.note?.trim() || null)
+    }
+  }
+  return { types, fields, relations, items, links, similar }
+}
+
+/** "W18 and W20 look alike. W20 has longer legs." when the two are a known pair, else null. */
+export function lookAlikeTip(data: QuizData, a: Item, b: Item): string | null {
+  const pair = data.similar.get(a.id)
+  if (!pair?.has(b.id)) return null
+  const note = pair.get(b.id)
+  return `${codeOf(a)} and ${codeOf(b)} look alike.${note ? ` ${note}` : ''}`
+}
+
+function tipsFor(data: QuizData, right: Item, wrong: Item[]): Record<string, string> | undefined {
+  const tips: Record<string, string> = {}
+  for (const w of wrong) {
+    const tip = lookAlikeTip(data, w, right)
+    if (tip) tips[w.id] = tip
+  }
+  return Object.keys(tips).length ? tips : undefined
 }
 
 export function codeOf(item: Item): string {
@@ -110,7 +143,7 @@ class RelationView {
   readonly parents: Item[] = []
   readonly allParents: Item[] = []
   readonly allChildren: Item[] = []
-  private readonly data: QuizData
+  readonly data: QuizData
 
   constructor(data: QuizData, rel: RelationType, scope: Set<string>) {
     this.data = data
@@ -157,7 +190,8 @@ class RelationView {
 
   /** How alike two records look on paper: same values in their choice / yes-no fields. */
   similarity(a: Item, b: Item): number {
-    let score = 0
+    // A pair someone marked as look-alikes beats any field match.
+    let score = this.data.similar.get(a.id)?.has(b.id) ? 10 : 0
     for (const f of this.data.fields) {
       if (f.entity_type_id !== a.type_id || !f.quizzable) continue
       if (f.kind !== 'choice' && f.kind !== 'yesno') continue
@@ -215,6 +249,7 @@ const makers: Record<QuestionKind, Maker> = {
       options: shuffle([right, ...wrong]).map(itemOption),
       correct: right.id,
       explain: `${codeAndName(right)} goes on ${codeOf(parent)}${qtyText(link.qty)}.`,
+      tips: tipsFor(v.data, right, wrong),
     }
   },
 
@@ -240,6 +275,7 @@ const makers: Record<QuestionKind, Maker> = {
       options: shuffle([right, ...wrong]).map(itemOption),
       correct: right.id,
       explain: `This is ${codeAndName(right)}.`,
+      tips: tipsFor(v.data, right, wrong),
     }
   },
 
@@ -266,6 +302,7 @@ const makers: Record<QuestionKind, Maker> = {
       layout: 'photos',
       options: shuffle([right, ...wrong]).map(itemOption),
       correct: right.id,
+      tips: tipsFor(v.data, right, wrong),
       explain:
         allUsers.length > 1
           ? `${codeOf(child)} goes on ${listText(allUsers)}.`
@@ -292,6 +329,10 @@ const makers: Record<QuestionKind, Maker> = {
     }
     if (!child) return null
     const elsewhere = v.allParents.filter((p) => v.link(p.id, child!.id)).map(codeOf)
+    const twin = truth
+      ? undefined
+      : onParent.map((l) => v.get(l.child_id)).find((c) => c && v.data.similar.get(child!.id)?.has(c.id))
+    const twinTip = twin ? ` ${lookAlikeTip(v.data, child, twin)} ${codeOf(twin)} is the one on ${codeOf(parent)}.` : ''
     return {
       id: `tf:${parent.id}:${child.id}`,
       kind: 'true_false',
@@ -307,7 +348,7 @@ const makers: Record<QuestionKind, Maker> = {
       correct: truth ? 'true' : 'false',
       explain: truth
         ? `Yes. ${codeOf(child)} goes on ${codeOf(parent)}${qtyText(v.link(parent.id, child.id)?.qty)}.`
-        : `No. ${codeOf(child)} is not on ${codeOf(parent)}.${elsewhere.length ? ` It goes on ${listText(elsewhere)}.` : ''}`,
+        : `No. ${codeOf(child)} is not on ${codeOf(parent)}.${elsewhere.length ? ` It goes on ${listText(elsewhere)}.` : ''}${twinTip}`,
     }
   },
 

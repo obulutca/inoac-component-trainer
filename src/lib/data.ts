@@ -1,10 +1,11 @@
 import { supabase } from './supabase'
 import { removeStoredFiles } from './photos'
-import type { Item, Link, LinkWithItem, Photo, Profile, Role, Status } from './types'
+import type { Item, Link, LinkWithItem, Photo, Profile, Role, Similar, SimilarWithItem, Status } from './types'
 
 const PHOTO_COLS = 'id,item_id,path,thumb_path,sort'
 const ITEM_COLS = `id,type_id,code,name,data,status,is_sample,created_at,updated_at,item_photos(${PHOTO_COLS})`
 const LINK_COLS = 'id,relation_type_id,parent_id,child_id,qty,note'
+const SIMILAR_COLS = 'id,a_id,b_id,note'
 
 type RawItem = Omit<Item, 'photos'> & { item_photos?: Photo[] | null }
 type RawLink = Link & { item: RawItem | null }
@@ -34,7 +35,7 @@ export function displayName(item: Pick<Item, 'code' | 'name'>): string {
 const PAGE = 1000 // the most rows the database returns per request
 
 /** Reads every row, page by page, so lists keep working past 1000 records. */
-async function readAll<T>(table: 'items' | 'links', cols: string, filter?: { column: string; value: string }): Promise<T[]> {
+async function readAll<T>(table: 'items' | 'links' | 'similar_items', cols: string, filter?: { column: string; value: string }): Promise<T[]> {
   const rows: T[] = []
   for (let from = 0; ; from += PAGE) {
     let q = supabase.from(table).select(cols).order('id').range(from, from + PAGE - 1)
@@ -163,8 +164,107 @@ export async function deleteSampleData(): Promise<number> {
   return (data as number | null) ?? 0
 }
 
-/** Everything practice needs: all records (with photos) and all links. */
-export async function loadAllForQuiz(): Promise<{ items: Item[]; links: Link[] }> {
-  const [items, links] = await Promise.all([readAll<RawItem>('items', ITEM_COLS), readAll<Link>('links', LINK_COLS)])
-  return { items: items.map(toItem), links }
+/** Everything practice needs: all records (with photos), all links and the look-alike pairs. */
+export async function loadAllForQuiz(): Promise<{ items: Item[]; links: Link[]; similar: Similar[] }> {
+  const [items, links, similar] = await Promise.all([
+    readAll<RawItem>('items', ITEM_COLS),
+    readAll<Link>('links', LINK_COLS),
+    readAll<Similar>('similar_items', SIMILAR_COLS),
+  ])
+  return { items: items.map(toItem), links, similar }
+}
+
+// ---------------------------------------------------------------------------
+// Checking: records waiting for an admin
+// ---------------------------------------------------------------------------
+
+export async function listWaiting(): Promise<Item[]> {
+  const raw = await readAll<RawItem>('items', ITEM_COLS, { column: 'status', value: 'needs_check' })
+  return raw.map(toItem).sort(byCode)
+}
+
+/** Window event: something was verified or sent back, so the waiting count in the menu should refresh. */
+export const WAITING_CHANGED = 'ct:waiting-changed'
+
+export async function countWaiting(): Promise<number> {
+  const { count, error } = await supabase.from('items').select('id', { count: 'exact', head: true }).eq('status', 'needs_check')
+  if (error) throw error
+  return count ?? 0
+}
+
+export async function verifyItems(ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += 200) {
+    const { error } = await supabase.from('items').update({ status: 'verified' }).in('id', ids.slice(i, i + 200))
+    if (error) throw error
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Look-alikes
+// ---------------------------------------------------------------------------
+
+type RawSimilar = Similar & { a: RawItem | null; b: RawItem | null }
+
+export async function similarOf(itemId: string): Promise<SimilarWithItem[]> {
+  const { data, error } = await supabase
+    .from('similar_items')
+    .select(`${SIMILAR_COLS},a:items!similar_items_a_id_fkey(${ITEM_COLS}),b:items!similar_items_b_id_fkey(${ITEM_COLS})`)
+    .or(`a_id.eq.${itemId},b_id.eq.${itemId}`)
+  if (error) throw error
+  return ((data ?? []) as unknown as RawSimilar[]).flatMap(({ a, b, ...pair }) => {
+    const other = pair.a_id === itemId ? b : a
+    return other ? [{ ...pair, item: toItem(other) }] : []
+  })
+}
+
+export async function addSimilar(x: string, y: string, note: string | null): Promise<void> {
+  const [a_id, b_id] = x < y ? [x, y] : [y, x]
+  const { error } = await supabase.from('similar_items').upsert({ a_id, b_id, note }, { onConflict: 'a_id,b_id' })
+  if (error) throw error
+}
+
+export async function setSimilarNote(id: string, note: string | null): Promise<void> {
+  const { error } = await supabase.from('similar_items').update({ note }).eq('id', id)
+  if (error) throw error
+}
+
+export async function removeSimilar(id: string): Promise<void> {
+  const { error } = await supabase.from('similar_items').delete().eq('id', id)
+  if (error) throw error
+}
+
+// ---------------------------------------------------------------------------
+// Import
+// ---------------------------------------------------------------------------
+
+export interface ImportRecord {
+  code: string
+  name?: string
+  data?: Record<string, unknown>
+}
+
+export interface ImportRow {
+  parent: ImportRecord
+  child: ImportRecord | null
+  qty: number | null
+}
+
+export interface ImportResult {
+  new_parents: number
+  new_children: number
+  updated: number
+  new_links: number
+  updated_links: number
+}
+
+/** Sends rows to the database in one transaction (all or nothing). */
+export async function importRows(relationId: string, rows: ImportRow[], update: boolean, verify: boolean): Promise<ImportResult> {
+  const { data, error } = await supabase.rpc('import_rows', {
+    p_relation: relationId,
+    p_rows: rows,
+    p_update: update,
+    p_verify: verify,
+  })
+  if (error) throw error
+  return data as ImportResult
 }

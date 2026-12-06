@@ -1,10 +1,10 @@
 import { Link } from 'react-router'
-import { IconLogout, IconSettings, IconUsers } from '../components/icons'
+import { IconLogout, IconSettings, IconShieldCheck, IconUpload, IconUsers } from '../components/icons'
 import { useAuth } from '../lib/auth'
 
 /** Phone-only menu behind the "More" tab. */
 export function More() {
-  const { profile, isAdmin, signOut } = useAuth()
+  const { profile, isAdmin, canEdit, signOut } = useAuth()
   const row = 'flex min-h-14 items-center gap-3 rounded-2xl bg-panel px-4 font-bold hover:bg-panel2'
   return (
     <div className="flex flex-col gap-3">
@@ -13,6 +13,16 @@ export function More() {
         <div className="text-mute">{profile?.email}</div>
         <div className="mt-1 text-sm font-bold text-sun-soft capitalize">{profile?.role}</div>
       </div>
+      {isAdmin && (
+        <Link to="/check" className={row}>
+          <IconShieldCheck /> Check
+        </Link>
+      )}
+      {canEdit && (
+        <Link to="/import" className={row}>
+          <IconUpload /> Import from Excel
+        </Link>
+      )}
       {isAdmin && (
         <>
           <Link to="/users" className={row}>

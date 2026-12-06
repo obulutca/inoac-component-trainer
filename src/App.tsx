@@ -14,6 +14,8 @@ import { Play } from './pages/Play'
 import { Practice } from './pages/Practice'
 import { Settings } from './pages/Settings'
 import { Users } from './pages/Users'
+import { Check } from './pages/Check'
+import { Import } from './pages/Import'
 
 function Home() {
   const s = useStructure()
@@ -47,6 +49,8 @@ function WithMenu() {
         <Route path="/t/:typeKey/:id/edit" element={canEdit ? <ItemForm /> : <Navigate to="/" replace />} />
         <Route path="/practice" element={<Practice />} />
         <Route path="/more" element={<More />} />
+        <Route path="/import" element={canEdit ? <Import /> : <Navigate to="/" replace />} />
+        {isAdmin && <Route path="/check" element={<Check />} />}
         {isAdmin && <Route path="/users" element={<Users />} />}
         {isAdmin && <Route path="/settings" element={<Settings />} />}
         <Route path="*" element={<Navigate to="/" replace />} />

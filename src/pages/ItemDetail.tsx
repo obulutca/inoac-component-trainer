@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { IconBack, IconCheck, IconEdit, IconPlus, IconTrash, IconX } from '../components/icons'
 import { ItemPicker } from '../components/ItemPicker'
+import { LookAlikes } from '../components/LookAlikes'
 import { PhotoInput } from '../components/PhotoInput'
 import { Thumb } from '../components/Thumb'
 import { Button, Confirm, ErrorBox, Loading, SamplePill, StatusPill, Stepper } from '../components/ui'
@@ -16,6 +17,7 @@ import {
   setLink,
   setLinkQty,
   updateItem,
+  WAITING_CHANGED,
 } from '../lib/data'
 import { prepareImage } from '../lib/image'
 import { deletePhoto, uploadPhoto } from '../lib/photos'
@@ -90,6 +92,7 @@ export function ItemDetail() {
     } finally {
       setBusy(null)
       await load()
+      window.dispatchEvent(new Event(WAITING_CHANGED))
     }
   }
 
@@ -276,6 +279,7 @@ export function ItemDetail() {
 
       {s.childRelations(type.id).map((rel) => section(rel, 'child'))}
       {s.parentRelations(type.id).map((rel) => section(rel, 'parent'))}
+      <LookAlikes key={current.id} item={current} type={type} />
 
       {picker && (
         <ItemPicker

@@ -29,10 +29,6 @@ function loadChoice(): Choice {
   }
 }
 
-export function bestKey(count: number, seconds: number): string {
-  return `ct.best:${count}:${seconds}`
-}
-
 /** Start screen: the supervisor picks what to practise, then hands the screen to the operator. */
 export function Practice() {
   const s = useStructure()
@@ -46,9 +42,9 @@ export function Practice() {
     if (s.loading) return
     let alive = true
     loadAllForQuiz()
-      .then(({ items, links }) => {
+      .then(({ items, links, similar }) => {
         if (!alive) return
-        setData(prepareQuizData(s.types, s.fields, s.relations, items, links))
+        setData(prepareQuizData(s.types, s.fields, s.relations, items, links, similar))
         setWaiting(items.filter((i) => i.status !== 'verified').length)
       })
       .catch((e) => alive && setError(errorText(e)))
@@ -75,7 +71,6 @@ export function Practice() {
 
   const { all, scope, now } = ready
   const possible = now?.possible ?? 0
-  const best = Number(localStorage.getItem(bestKey(choice.count, choice.seconds)) ?? 0)
 
   function toggle(id: string) {
     setChoice((c) => {
@@ -160,7 +155,6 @@ export function Practice() {
               {now?.children ?? 0} {all.childLabel.toLowerCase()} on {scope.length ? 'these' : 'all'}{' '}
               {all.parentLabel.toLowerCase()} · {now?.childrenWithPhoto ?? 0} with photos
             </span>
-            {best > 0 && <span>Best score on this device: {best.toLocaleString('en-US')}</span>}
           </div>
         </section>
       )}

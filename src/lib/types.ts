@@ -72,3 +72,16 @@ export interface Link {
 export interface LinkWithItem extends Link {
   item: Item
 }
+
+/** Two records people easily confuse, with a tip on how to tell them apart. Stored once per pair. */
+export interface Similar {
+  id: string
+  a_id: string
+  b_id: string
+  note: string | null
+}
+
+/** A look-alike seen from one record: the other record and the tip. */
+export interface SimilarWithItem extends Similar {
+  item: Item
+}

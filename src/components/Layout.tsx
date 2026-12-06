@@ -1,8 +1,20 @@
-import type { ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../lib/auth'
+import { countWaiting, WAITING_CHANGED } from '../lib/data'
 import { quickAddType, useStructure } from '../lib/structure'
-import { IconLayers, IconLogout, IconMore, IconPart, IconPlay, IconPlus, IconSettings, IconUsers } from './icons'
+import {
+  IconLayers,
+  IconLogout,
+  IconMore,
+  IconPart,
+  IconPlay,
+  IconPlus,
+  IconSettings,
+  IconShieldCheck,
+  IconUpload,
+  IconUsers,
+} from './icons'
 import { Logo } from './Logo'
 
 function sideLink(active: boolean) {
@@ -35,6 +47,25 @@ export function Layout({ children }: { children: ReactNode }) {
   const structure = useStructure()
   const navigate = useNavigate()
   const addType = quickAddType(structure)
+  const location = useLocation()
+  const [waiting, setWaiting] = useState(0)
+
+  // How many records wait for an admin; refreshed on every page change.
+  useEffect(() => {
+    if (!isAdmin) return
+    let alive = true
+    const refresh = () => {
+      countWaiting()
+        .then((n) => alive && setWaiting(n))
+        .catch(() => {})
+    }
+    refresh()
+    window.addEventListener(WAITING_CHANGED, refresh)
+    return () => {
+      alive = false
+      window.removeEventListener(WAITING_CHANGED, refresh)
+    }
+  }, [isAdmin, location.pathname])
   const tabTypes = structure.types.slice(0, 2)
 
   return (
@@ -55,8 +86,19 @@ export function Layout({ children }: { children: ReactNode }) {
           <NavLink to="/practice" className={({ isActive }) => sideLink(isActive)}>
             <IconPlay /> Practice
           </NavLink>
+          {canEdit && (
+            <NavLink to="/import" className={({ isActive }) => sideLink(isActive)}>
+              <IconUpload /> Import
+            </NavLink>
+          )}
           {isAdmin && (
             <>
+              <NavLink to="/check" className={({ isActive }) => sideLink(isActive)}>
+                <IconShieldCheck /> Check
+                {waiting > 0 && (
+                  <span className="ml-auto rounded-full bg-sun px-2 py-0.5 text-xs font-extrabold text-[#241a00]">{waiting}</span>
+                )}
+              </NavLink>
               <NavLink to="/users" className={({ isActive }) => sideLink(isActive)}>
                 <IconUsers /> Users
               </NavLink>

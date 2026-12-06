@@ -71,3 +71,24 @@ export const IconPart = (p: IconProps) => (
 export const IconAlert = (p: IconProps) => (
   <svg {...base(p)}><path d="M12 3l10 18H2z" /><path d="M12 10v4M12 17.5v.5" /></svg>
 )
+export const IconShieldCheck = (p: IconProps) => (
+  <svg {...base(p)}><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></svg>
+)
+export const IconUpload = (p: IconProps) => (
+  <svg {...base(p)}><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
+)
+export const IconDownload = (p: IconProps) => (
+  <svg {...base(p)}><path d="M12 4v12M7 11l5 5 5-5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
+)
+export const IconTwins = (p: IconProps) => (
+  <svg {...base(p)}><rect x="3" y="6" width="10" height="12" rx="2" /><rect x="11" y="6" width="10" height="12" rx="2" /></svg>
+)
+export const IconTree = (p: IconProps) => (
+  <svg {...base(p)}><rect x="9" y="3" width="6" height="5" rx="1" /><rect x="3" y="16" width="6" height="5" rx="1" /><rect x="15" y="16" width="6" height="5" rx="1" /><path d="M12 8v4M6 16v-4h12v4" /></svg>
+)
+export const IconUp = (p: IconProps) => (
+  <svg {...base(p)}><path d="M6 15l6-6 6 6" /></svg>
+)
+export const IconDown = (p: IconProps) => (
+  <svg {...base(p)}><path d="M6 9l6 6 6-6" /></svg>
+)
