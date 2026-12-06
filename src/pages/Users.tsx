@@ -63,7 +63,7 @@ export function Users() {
               value={p.role}
               disabled={p.id === me?.id}
               onChange={(e) => void change(p, e.target.value as Role)}
-              className="h-11 cursor-pointer rounded-xl border-2 border-line bg-deep px-3 text-base font-bold disabled:cursor-not-allowed disabled:opacity-60"
+              className="h-11 w-full min-w-0 max-w-full cursor-pointer truncate sm:w-auto rounded-xl border-2 border-line bg-deep px-3 text-base font-bold disabled:cursor-not-allowed disabled:opacity-60"
             >
               {ROLES.map((r) => (
                 <option key={r.role} value={r.role}>
