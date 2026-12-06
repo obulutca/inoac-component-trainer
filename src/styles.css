@@ -65,10 +65,10 @@
  * inset is 0 and these are plain 12px / 32px.
  */
 .pt-safe {
-  padding-top: max(12px, env(safe-area-inset-top));
+  padding-top: max(12px, calc(env(safe-area-inset-top) + 20px));
 }
 .pt-safe-page {
-  padding-top: max(32px, calc(env(safe-area-inset-top) + 16px));
+  padding-top: max(32px, calc(env(safe-area-inset-top) + 30px));
 }
 
 .no-scrollbar {
@@ -118,5 +118,5 @@
   .ct-pop, .ct-shake, .ct-rise, .ct-bump, .ct-in, .ct-confetti > * { animation: none; }
 }
 .pt-safe-head {
-  padding-top: max(22px, calc(env(safe-area-inset-top) + 10px));
+  padding-top: max(22px, calc(env(safe-area-inset-top) + 30px));
 }
