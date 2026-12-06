@@ -149,7 +149,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </nav>
 
       {/* Phone: slim top bar */}
-      <header className="sticky top-0 z-30 flex items-center gap-2.5 bg-ground/95 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="pt-safe sticky top-0 z-30 flex items-center gap-2.5 bg-ground/95 px-4 pb-3 backdrop-blur lg:hidden">
         <Logo height={20} />
         <div className="truncate font-extrabold">Component Trainer</div>
       </header>

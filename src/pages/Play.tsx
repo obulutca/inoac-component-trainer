@@ -280,7 +280,7 @@ export function Play() {
 
   return (
     <div className="min-h-[100dvh]">
-      <div className={`mx-auto flex w-full max-w-3xl flex-col px-4 pt-3 ${result && !exam ? 'pb-80' : 'pb-10'}`}>
+      <div className={`pt-safe mx-auto flex w-full max-w-3xl flex-col px-4 ${result && !exam ? 'pb-80' : 'pb-10'}`}>
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2">
           <button
@@ -381,7 +381,7 @@ export function Play() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
-  return <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-4 px-4 py-8">{children}</div>
+  return <div className="pt-safe-page mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-4 px-4 pb-8">{children}</div>
 }
 
 function Answers({
@@ -575,7 +575,7 @@ function Results({
   const who = operator ? (name ? operatorLabel({ name, badge: badge || null }) : badge) : null
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-5 px-4 py-8">
+    <div className="pt-safe-page mx-auto flex min-h-[100dvh] max-w-xl flex-col gap-5 px-4 pb-8">
       <div className="relative flex flex-col items-center gap-2 overflow-hidden rounded-3xl bg-panel p-6 text-center">
         {(exam ? passed : stars >= 2) && <Confetti />}
         <div className="text-sm font-extrabold tracking-wide text-sun-soft uppercase">{exam ? 'Exam complete' : 'Round complete'}</div>

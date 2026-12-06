@@ -34,6 +34,9 @@
 
   body {
     margin: 0;
+    /* Landscape on a notched phone: keep content clear of the notch. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
     background: var(--color-ground);
     color: var(--color-ink);
     font-family: var(--font-sans);
@@ -54,6 +57,18 @@
 
 .pb-safe {
   padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+/*
+ * Opened from the iPhone home screen the page also fills the area behind the clock and battery
+ * (status bar "black-translucent"), so anything at the top starts below it. In a normal browser tab the
+ * inset is 0 and these are plain 12px / 32px.
+ */
+.pt-safe {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.pt-safe-page {
+  padding-top: max(32px, calc(env(safe-area-inset-top) + 16px));
 }
 
 .no-scrollbar {
