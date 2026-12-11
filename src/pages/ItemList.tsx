@@ -4,7 +4,7 @@ import { IconPlus, IconSearch } from '../components/icons'
 import { Thumb } from '../components/Thumb'
 import { Button, Chip, ErrorBox, Loading, PageHeader, SamplePill, StatusPill, TextInput } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { childCounts, errorText, listItems } from '../lib/data'
+import { childCounts, codeHint, displayName, errorText, listItems } from '../lib/data'
 import { useStructure } from '../lib/structure'
 import type { Item, Status } from '../lib/types'
 
@@ -73,7 +73,7 @@ export function ItemList() {
           <TextInput
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={`Search ${type.code_label.toLowerCase()} or name`}
+            placeholder={`Search name or ${type.code_label.toLowerCase()}`}
             aria-label={`Search ${type.label_plural}`}
             className="pl-11"
           />
@@ -117,8 +117,8 @@ export function ItemList() {
           >
             <Thumb photo={i.photos[0]} className="aspect-[4/3] w-full" />
             <div className="flex min-w-0 flex-col gap-1 px-1 pb-1">
-              <div className="text-lg leading-tight font-extrabold [overflow-wrap:anywhere]">{i.code || '—'}</div>
-              <div className={`truncate text-sm ${i.name ? 'text-mute' : 'text-mute/70 italic'}`}>{i.name || 'No name'}</div>
+              <div className="text-lg leading-tight font-extrabold [overflow-wrap:anywhere]">{displayName(i)}</div>
+              {codeHint(i) && <div className="truncate text-sm text-mute">{codeHint(i)}</div>}
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {choiceField && typeof i.data[choiceField.key] === 'string' && (
                   <span className="text-xs font-bold text-white/90">{String(i.data[choiceField.key])}</span>

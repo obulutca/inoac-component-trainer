@@ -5,7 +5,7 @@ import { PhotoInput } from '../components/PhotoInput'
 import { Thumb } from '../components/Thumb'
 import { Button, Chip, Confirm, ErrorBox, Field, Loading, Stepper, TextInput } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { createItem, errorText, getItem, listItems, parentLinks, removeLink, setLink, updateItem } from '../lib/data'
+import { codeHint, createItem, displayName, errorText, getItem, listItems, parentLinks, removeLink, setLink, updateItem } from '../lib/data'
 import { prepareImage, type PreparedImage } from '../lib/image'
 import { deletePhoto, uploadPhoto } from '../lib/photos'
 import { useStructure } from '../lib/structure'
@@ -56,6 +56,12 @@ function FieldInput({ field, value, onChange }: { field: FieldDef; value: unknow
       />
     </Field>
   )
+}
+
+function namePlaceholder(typeKey: string): string {
+  if (typeKey === 'component') return 'e.g. W-clip 18 mm gray'
+  if (typeKey === 'program') return 'e.g. 910B'
+  return 'Name'
 }
 
 export function ItemForm() {
@@ -180,9 +186,9 @@ export function ItemForm() {
   async function save(addAnother: boolean) {
     const c = code.trim()
     const n = name.trim()
-    const photoCount = pending.length + (existing?.photos.length ?? 0)
-    if (!c && !n && photoCount === 0) {
-      setError(`Add a photo, a ${t.code_label.toLowerCase()} or a name.`)
+    if (!n) {
+      setError(`Type a name for this ${t.label.toLowerCase()}.`)
+      document.getElementById('name')?.focus()
       return
     }
     const missing = fields.find((f) => f.required && (data[f.key] === undefined || data[f.key] === ''))
@@ -196,9 +202,9 @@ export function ItemForm() {
     let saved: Item | null = existing
     try {
       if (saved) {
-        await updateItem(saved.id, { code: c || null, name: n || null, data })
+        await updateItem(saved.id, { code: c || null, name: n, data })
       } else {
-        saved = await createItem({ type_id: t.id, code: c || null, name: n || null, data, status: isAdmin ? 'verified' : 'needs_check' })
+        saved = await createItem({ type_id: t.id, code: c || null, name: n, data, status: isAdmin ? 'verified' : 'needs_check' })
         setExisting(saved)
       }
       const itemId = saved.id
@@ -230,7 +236,7 @@ export function ItemForm() {
         setCode('')
         setName('')
         setData({})
-        setNotice(`Saved ${c || n || 'the record'}. Ready for the next one — programs are kept.`)
+        setNotice(`Saved ${n}. Ready for the next one — ${parentRels.length ? 'the links above are kept' : 'go ahead'}.`)
         window.scrollTo({ top: 0, behavior: 'smooth' })
       } else {
         navigate(`/t/${t.key}/${itemId}`, { replace: true })
@@ -251,7 +257,7 @@ export function ItemForm() {
           <IconBack />
         </Link>
         <h1 className="text-[28px] leading-tight font-extrabold">
-          {existing && id ? `Edit ${existing.code || t.label.toLowerCase()}` : `New ${t.label.toLowerCase()}`}
+          {existing && id ? `Edit ${displayName(existing)}` : `New ${t.label.toLowerCase()}`}
         </h1>
       </div>
 
@@ -299,11 +305,18 @@ export function ItemForm() {
       </section>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t.code_label} htmlFor="code">
-          <TextInput id="code" value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" autoComplete="off" />
+        <Field label="Name" htmlFor="name">
+          <TextInput
+            id="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={namePlaceholder(t.key)}
+            autoComplete="off"
+            aria-required
+          />
         </Field>
-        <Field label="Name" hint="(optional)" htmlFor="name">
-          <TextInput id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. W-clip 18 mm" autoComplete="off" />
+        <Field label={t.code_label} hint="(optional)" htmlFor="code">
+          <TextInput id="code" value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" autoComplete="off" />
         </Field>
       </div>
 
@@ -318,18 +331,18 @@ export function ItemForm() {
         const chosen = selection[rel.id] ?? {}
         const chosenItems = all.filter((p) => p.id in chosen)
         const needle = filter.trim().toLowerCase()
-        const rest = all.filter((p) => !(p.id in chosen) && (!needle || `${p.code ?? ''} ${p.name ?? ''}`.toLowerCase().includes(needle)))
+        const rest = all.filter((p) => !(p.id in chosen) && (!needle || `${p.name ?? ''} ${p.code ?? ''}`.toLowerCase().includes(needle)))
         return (
           <section key={rel.id} className="flex flex-col gap-2">
-            <div className="text-sm font-bold">Used on {parentType.label_plural.toLowerCase()}</div>
+            <div className="text-sm font-bold">{rel.has_qty ? `Used on ${parentType.label_plural.toLowerCase()}` : parentType.label}</div>
             {chosenItems.map((p) => (
               <div key={p.id} className="flex min-h-14 items-center gap-3 rounded-2xl bg-panel py-1 pr-1 pl-2">
-                <span className="rounded-full bg-white px-3 py-1.5 font-extrabold text-ground">{p.code || '—'}</span>
-                <span className="min-w-0 flex-1 truncate text-sm text-mute">{p.name}</span>
-                {rel.has_qty && <Stepper value={chosen[p.id]} onChange={(v) => setQty(rel.id, p.id, v)} label={`quantity on ${p.code ?? parentType.label}`} />}
+                <span className="max-w-[60%] truncate rounded-full bg-white px-3 py-1.5 font-extrabold text-ground">{displayName(p)}</span>
+                <span className="min-w-0 flex-1 truncate text-sm text-mute">{codeHint(p)}</span>
+                {rel.has_qty && <Stepper value={chosen[p.id]} onChange={(v) => setQty(rel.id, p.id, v)} label={`quantity on ${displayName(p)}`} />}
                 <button
                   type="button"
-                  aria-label={`Remove ${p.code ?? ''}`}
+                  aria-label={`Remove ${displayName(p)}`}
                   onClick={() => toggleParent(rel.id, p.id)}
                   className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white"
                 >
@@ -353,7 +366,7 @@ export function ItemForm() {
               <div className="flex flex-wrap gap-2">
                 {rest.map((p) => (
                   <Chip key={p.id} selected={false} onClick={() => toggleParent(rel.id, p.id)}>
-                    + {p.code || p.name || '—'}
+                    + {displayName(p)}
                   </Chip>
                 ))}
               </div>

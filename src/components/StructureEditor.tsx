@@ -146,8 +146,8 @@ export function StructureEditor() {
 
               <div className="mt-3 text-xs font-bold tracking-wide text-mute uppercase">Filled in for each {t.label.toLowerCase()}</div>
               <div className="mt-1.5 flex flex-col divide-y-2 divide-panel rounded-xl bg-panel/60">
-                <FixedRow label={t.code_label} note="Code · the short number people know it by" />
-                <FixedRow label="Name" note="Text · optional" />
+                <FixedRow label="Name" note="Text · required, no two the same" />
+                <FixedRow label={t.code_label} note="Code · optional, e.g. a part number" />
                 {fields.map((f, fi) => (
                   <div key={f.id} className="flex flex-wrap items-center gap-2 py-1.5 pr-1 pl-3">
                     <div className="min-w-0 flex-1 basis-40">

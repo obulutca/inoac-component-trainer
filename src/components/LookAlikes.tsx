@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../lib/auth'
-import { addSimilar, errorText, removeSimilar, setSimilarNote, similarOf } from '../lib/data'
+import { addSimilar, byName, codeHint, displayName, errorText, removeSimilar, setSimilarNote, similarOf } from '../lib/data'
 import type { EntityType, Item, SimilarWithItem } from '../lib/types'
 import { IconPlus, IconTwins, IconX } from './icons'
 import { ItemPicker } from './ItemPicker'
@@ -22,7 +22,7 @@ export function LookAlikes({ item, type }: { item: Item; type: EntityType }) {
   const load = useCallback(async () => {
     try {
       const list = await similarOf(item.id)
-      list.sort((a, b) => (a.item.code ?? '').localeCompare(b.item.code ?? '', undefined, { numeric: true }))
+      list.sort((a, b) => byName(a.item, b.item))
       setPairs(list)
       setNotes(Object.fromEntries(list.map((p) => [p.id, p.note ?? ''])))
     } catch (e) {
@@ -78,8 +78,8 @@ export function LookAlikes({ item, type }: { item: Item; type: EntityType }) {
             <Link to={`/t/${type.key}/${p.item.id}`} className="flex min-w-0 flex-1 basis-52 items-center gap-3">
               <Thumb photo={p.item.photos[0]} className="h-12 w-16 shrink-0" />
               <div className="min-w-0">
-                <div className="font-extrabold [overflow-wrap:anywhere]">{p.item.code || '—'}</div>
-                <div className={`truncate text-sm ${p.item.name ? 'text-mute' : 'text-mute/70 italic'}`}>{p.item.name || 'No name'}</div>
+                <div className="font-extrabold [overflow-wrap:anywhere]">{displayName(p.item)}</div>
+                {codeHint(p.item) && <div className="truncate text-sm text-mute">{codeHint(p.item)}</div>}
               </div>
             </Link>
             {canEdit ? (
@@ -90,12 +90,12 @@ export function LookAlikes({ item, type }: { item: Item; type: EntityType }) {
                   onBlur={() => saveNote(p)}
                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                   placeholder="How to tell them apart, e.g. W20 has longer legs"
-                  aria-label={`Tip for ${item.code} and ${p.item.code}`}
+                  aria-label={`Tip for ${displayName(item)} and ${displayName(p.item)}`}
                   className="h-11"
                 />
                 <button
                   type="button"
-                  aria-label={`Remove look-alike ${p.item.code ?? ''}`}
+                  aria-label={`Remove look-alike ${displayName(p.item)}`}
                   onClick={() => void act(() => removeSimilar(p.id))}
                   className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white"
                 >
@@ -112,7 +112,7 @@ export function LookAlikes({ item, type }: { item: Item; type: EntityType }) {
       {picking && (
         <ItemPicker
           type={type}
-          title={`What does ${item.code || 'this'} look like?`}
+          title={`What does ${displayName(item)} look like?`}
           exclude={new Set([item.id, ...list.map((p) => p.item.id)])}
           onClose={() => setPicking(false)}
           onPick={(other) => {

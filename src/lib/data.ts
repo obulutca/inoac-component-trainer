@@ -1,5 +1,7 @@
 import { supabase } from './supabase'
 import { removeStoredFiles } from './photos'
+import { byName } from './names'
+import type { ImportResult } from './importPlan'
 import type { Item, Link, LinkWithItem, Photo, Profile, Role, Similar, SimilarWithItem, Status } from './types'
 
 const PHOTO_COLS = 'id,item_id,path,thumb_path,sort'
@@ -19,17 +21,17 @@ function toItem(raw: RawItem): Item {
   }
 }
 
+export { byName, codeHint, displayName } from './names'
+
 /** Turns database errors into sentences a person can act on. */
 export function errorText(e: unknown): string {
   const err = e as { code?: string; message?: string } | null
+  if (err?.code === '23505' && err.message?.includes('name_uniq')) return 'That name is already used by another record of this kind.'
   if (err?.code === '23505') return 'That code is already used by another record.'
+  if (err?.code === '23502' || err?.message?.includes('items_name_not_blank')) return 'A name is required.'
   if (err?.code === '42501') return 'Your account is not allowed to do this.'
   if (err?.message?.includes('Failed to fetch')) return 'No connection. Check the internet and try again.'
   return err?.message || 'Something went wrong. Please try again.'
-}
-
-export function displayName(item: Pick<Item, 'code' | 'name'>): string {
-  return item.name?.trim() || item.code?.trim() || 'No name'
 }
 
 const PAGE = 1000 // the most rows the database returns per request
@@ -47,13 +49,9 @@ async function readAll<T>(table: 'items' | 'links' | 'similar_items', cols: stri
   }
 }
 
-function byCode(a: Item, b: Item): number {
-  return (a.code ?? '').localeCompare(b.code ?? '', undefined, { numeric: true, sensitivity: 'base' })
-}
-
 export async function listItems(typeId: string): Promise<Item[]> {
   const raw = await readAll<RawItem>('items', ITEM_COLS, { column: 'type_id', value: typeId })
-  return raw.map(toItem).sort(byCode)
+  return raw.map(toItem).sort(byName)
 }
 
 export async function getItem(id: string): Promise<Item | null> {
@@ -180,7 +178,7 @@ export async function loadAllForQuiz(): Promise<{ items: Item[]; links: Link[]; 
 
 export async function listWaiting(): Promise<Item[]> {
   const raw = await readAll<RawItem>('items', ITEM_COLS, { column: 'status', value: 'needs_check' })
-  return raw.map(toItem).sort(byCode)
+  return raw.map(toItem).sort(byName)
 }
 
 /** Window event: something was verified or sent back, so the waiting count in the menu should refresh. */
@@ -237,34 +235,9 @@ export async function removeSimilar(id: string): Promise<void> {
 // Import
 // ---------------------------------------------------------------------------
 
-export interface ImportRecord {
-  code: string
-  name?: string
-  data?: Record<string, unknown>
-}
-
-export interface ImportRow {
-  parent: ImportRecord
-  child: ImportRecord | null
-  qty: number | null
-}
-
-export interface ImportResult {
-  new_parents: number
-  new_children: number
-  updated: number
-  new_links: number
-  updated_links: number
-}
-
-/** Sends rows to the database in one transaction (all or nothing). */
-export async function importRows(relationId: string, rows: ImportRow[], update: boolean, verify: boolean): Promise<ImportResult> {
-  const { data, error } = await supabase.rpc('import_rows', {
-    p_relation: relationId,
-    p_rows: rows,
-    p_update: update,
-    p_verify: verify,
-  })
+/** Sends an import plan to the database in one transaction (all or nothing). See importPayload(). */
+export async function importWorkbook(payload: unknown): Promise<ImportResult> {
+  const { data, error } = await supabase.rpc('import_workbook', { p: payload })
   if (error) throw error
   return data as ImportResult
 }

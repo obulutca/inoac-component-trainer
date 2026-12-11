@@ -1,38 +1,45 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { IconAlert, IconCheck, IconDownload, IconUpload, IconX } from '../components/icons'
-import { Button, Chip, ErrorBox, Loading, PageHeader } from '../components/ui'
+import { Button, ErrorBox, Loading, PageHeader } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { errorText, importRows, loadAllForQuiz, WAITING_CHANGED, type ImportResult } from '../lib/data'
-import { buildPlan, columnsFor, exportRows, templateRows, type Plan, type PlannedRow } from '../lib/importPlan'
-import { downloadBlob, parseDelimited, readSheetFile, toCsv, type Rows } from '../lib/sheet'
+import { errorText, importWorkbook, loadAllForQuiz, WAITING_CHANGED } from '../lib/data'
+import {
+  importPayload,
+  planImport,
+  planSummary,
+  readFlatSources,
+  readWorkbookSources,
+  type ImportResult,
+  type Plan,
+  type PlanRecord,
+  type Sources,
+} from '../lib/importPlan'
+import { displayName } from '../lib/names'
+import { downloadBlob, parseDelimited, readWorkbook } from '../lib/sheet'
 import { useStructure } from '../lib/structure'
-import type { EntityType, Item, Link as ItemLink } from '../lib/types'
+import type { Item, Link as ItemLink } from '../lib/types'
+import { buildWorkbook, workbookFileName, workbookModel } from '../lib/workbook'
 
-const MAX_ROWS = 5000
-const SHOWN = 200
+const SHOWN = 150
 
-/** Many records at once from Excel: one row = one program, one part and the quantity. */
+/** Many records at once: download the Excel file, fill it in, upload it, check the preview, import. */
 export function Import() {
   const s = useStructure()
   const { isAdmin } = useAuth()
-  const [relId, setRelId] = useState<string | null>(null)
   const [items, setItems] = useState<Item[] | null>(null)
   const [links, setLinks] = useState<ItemLink[]>([])
+  const [sources, setSources] = useState<{ file: string; src: Sources } | null>(null)
   const [pasted, setPasted] = useState('')
-  const [file, setFile] = useState<{ name: string; rows: Rows } | null>(null)
   const [reading, setReading] = useState(false)
-  const [update, setUpdate] = useState(false)
+  const [making, setMaking] = useState(false)
+  const [applyChanges, setApplyChanges] = useState(true)
   const [verify, setVerify] = useState(false)
-  const [onlyProblems, setOnlyProblems] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<ImportResult | null>(null)
+  const [over, setOver] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
-
-  const rel = s.relations.find((r) => r.id === relId) ?? s.relations[0]
-  const P = rel ? s.typeById(rel.parent_type_id) : undefined
-  const C = rel ? s.typeById(rel.child_type_id) : undefined
 
   const load = useCallback(async () => {
     try {
@@ -48,37 +55,26 @@ export function Import() {
     void load()
   }, [load])
 
-  const sheet: Rows = useMemo(() => file?.rows ?? (pasted.trim() ? parseDelimited(pasted) : []), [file, pasted])
-  const tooMany = sheet.length > MAX_ROWS + 1
-  const plan = useMemo(
-    () => (rel && items && sheet.length && !tooMany ? buildPlan(sheet, rel, s.types, s.fields, items, links) : null),
-    [rel, items, links, sheet, tooMany, s.types, s.fields],
-  )
+  const structure = useMemo(() => ({ types: s.types, fields: s.fields, relations: s.relations }), [s.types, s.fields, s.relations])
+  const pastedSources = useMemo(() => (pasted.trim() ? readFlatSources(parseDelimited(pasted), structure) : null), [pasted, structure])
+  const src = sources?.src ?? pastedSources
+  const plan = useMemo(() => (src && items ? planImport(src, structure, items, links, isAdmin) : null), [src, structure, items, links, isAdmin])
 
   if (s.loading || (!items && !error)) return <Loading />
-  if (!rel || !P || !C)
-    return (
-      <div className="flex flex-col gap-5">
-        <PageHeader title="Import from Excel" />
-        <ErrorBox>There is no structure link to import into yet. Add one in Settings first.</ErrorBox>
-      </div>
-    )
 
-  const ready = plan?.rows.filter((r) => r.row) ?? []
-  const skipped = plan?.rows.filter((r) => !r.row) ?? []
-  const qtyApplies = (r: PlannedRow) => !!r.qtyChange && (update || r.qtyChange.from === null)
-  const counts = {
-    parents: ready.filter((r) => r.newParent).length,
-    children: ready.filter((r) => r.newChild).length,
-    links: ready.filter((r) => r.newLink).length,
-    qty: ready.filter(qtyApplies).length,
-  }
-  const listed = (plan?.rows ?? []).filter((r) => !onlyProblems || r.problems.length || r.warnings.length)
+  const model = workbookModel(structure)
 
-  function clearInput() {
-    setFile(null)
-    setPasted('')
-    if (fileInput.current) fileInput.current.value = ''
+  async function download() {
+    if (!items) return
+    setMaking(true)
+    setError(null)
+    try {
+      downloadBlob(await buildWorkbook(structure, { items, links }), workbookFileName())
+    } catch (e) {
+      setError(`The Excel file could not be made. ${errorText(e)}`)
+    } finally {
+      setMaking(false)
+    }
   }
 
   async function onFile(f: File | undefined) {
@@ -87,23 +83,42 @@ export function Import() {
     setDone(null)
     setReading(true)
     try {
-      const rows = await readSheetFile(f)
+      const name = f.name.toLowerCase()
+      let src: Sources
+      if (name.endsWith('.xls')) throw new Error('Old .xls files cannot be read. In Excel use File > Save As > Excel Workbook (.xlsx).')
+      if (name.endsWith('.xlsx') || name.endsWith('.xlsm')) {
+        const book = await readWorkbook(f)
+        src = readWorkbookSources(book, structure, isAdmin)
+        if (!src.read.length) {
+          // Not the app's file: read the first sheet as a simple list (program, component, quantity).
+          const rows = book[0].rows.filter((r) => r.some(Boolean))
+          src = readFlatSources(rows, structure, book[0].name)
+          src.notices.unshift(`This is not the app's Excel file, so the first sheet was read as a list: one row = one ${model.find((m) => m.kind === 'link')?.name.toLowerCase() ?? 'record'} line.`)
+        }
+      } else {
+        src = readFlatSources(parseDelimited(await f.text()), structure, f.name)
+      }
       setPasted('')
-      setFile({ name: f.name, rows })
+      setSources({ file: f.name, src })
     } catch (e) {
       setError(errorText(e))
-      setFile(null)
+      setSources(null)
     } finally {
       setReading(false)
+      if (fileInput.current) fileInput.current.value = ''
     }
   }
 
-  async function run() {
-    if (!rel || !ready.length) return
+  function clearInput() {
+    setSources(null)
+    setPasted('')
+  }
+
+  async function run(p: Plan) {
     setBusy(true)
     setError(null)
     try {
-      const result = await importRows(rel.id, ready.map((r) => r.row!), update, verify && isAdmin)
+      const result = await importWorkbook(importPayload(p, applyChanges, verify && isAdmin))
       setDone(result)
       clearInput()
       window.dispatchEvent(new Event(WAITING_CHANGED))
@@ -117,184 +132,84 @@ export function Import() {
     }
   }
 
-  const stamp = new Date().toISOString().slice(0, 10)
-
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader
-        title="Import from Excel"
-        sub={`Add many ${P.label_plural.toLowerCase()} and ${C.label_plural.toLowerCase()} at once. One row = one ${P.label.toLowerCase()}, one ${C.label.toLowerCase()}${rel.has_qty ? ' and how many' : ''}.`}
-      />
+      <PageHeader title="Import from Excel" sub="Add or update many records at once. Nothing changes in the app until you press Import." />
       {error && <ErrorBox>{error}</ErrorBox>}
-      {done && <DoneBox result={done} P={P} C={C} verified={verify && isAdmin} isAdmin={isAdmin} onClose={() => setDone(null)} />}
+      {done && <DoneBox result={done} verified={verify && isAdmin} isAdmin={isAdmin} items={items ?? []} onClose={() => setDone(null)} />}
 
-      {s.relations.length > 1 && (
-        <div className="flex flex-wrap gap-2">
-          {s.relations.map((r) => (
-            <Chip
-              key={r.id}
-              selected={r.id === rel.id}
-              onClick={() => {
-                setRelId(r.id)
-                setDone(null)
-              }}
-            >
-              {s.typeById(r.parent_type_id)?.label_plural} → {s.typeById(r.child_type_id)?.label_plural}
-            </Chip>
-          ))}
-        </div>
-      )}
-
-      {/* 1. Columns */}
       <section className="rounded-3xl bg-panel p-4 sm:p-5">
-        <Step n={1} title="Use these columns" />
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {columnsFor(rel, s.types, s.fields).map((c) => (
-            <span key={c.key} className={`rounded-full px-3 py-1 text-sm font-bold ${c.key === 'p.code' ? 'bg-azure' : 'bg-deep'}`}>
-              {c.header}
-            </span>
-          ))}
-        </div>
-        <p className="mt-3 text-sm text-mute">
-          Only <b className="text-white">{P.code_label}</b> is required. Leave a cell empty if you do not know it. The first row should be the
-          column names; their order does not matter. A {P.label.toLowerCase()} with several {C.label_plural.toLowerCase()} takes one row per{' '}
-          {C.label.toLowerCase()}. Photos are added later on the phone.
+        <Step n={1} title="Download the Excel file" />
+        <p className="mt-2 text-mute">
+          It has a sheet for each kind ({model.filter((m) => m.kind === 'type').map((m) => m.name).join(', ')})
+          {model.some((m) => m.kind === 'link') && ` and ${model.filter((m) => m.kind === 'link').map((m) => `"${m.name}"`).join(', ')}`}, with
+          what is already in the app. The first sheet, <b className="text-white">Start here</b>, explains each step and shows whether the file is ready.
         </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button onClick={() => downloadBlob(toCsv(templateRows(rel, s.types, s.fields)), 'component-trainer-template.csv')}>
-            <IconDownload /> Download template
-          </Button>
-          <Button
-            disabled={!items}
-            onClick={() => items && downloadBlob(toCsv(exportRows(rel, s.types, s.fields, items, links)), `component-trainer-${P.key}-${C.key}-${stamp}.csv`)}
-          >
-            <IconDownload /> Download current data
-          </Button>
-        </div>
+        <Button variant="azure" className="mt-3 h-13 px-5 text-lg" disabled={making || !items} onClick={() => void download()}>
+          <IconDownload /> {making ? 'Preparing…' : 'Download Excel file'}
+        </Button>
       </section>
 
-      {/* 2. Rows */}
       <section className="rounded-3xl bg-panel p-4 sm:p-5">
-        <Step n={2} title="Add your rows" />
+        <Step n={2} title="Fill it in" />
+        <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-mute">
+          <li>
+            Type in the <span className="rounded bg-[#fff6cc] px-1.5 font-bold text-[#1f2433]">yellow</span> cells. Every row needs a name; everything else is
+            optional.
+          </li>
+          <li>Pick from the drop-down lists so names match exactly. The Check column says if a row has a problem.</li>
+          <li>Photos come later, in the app.</li>
+        </ul>
+      </section>
+
+      <section
+        className={`rounded-3xl p-4 transition sm:p-5 ${over ? 'bg-panel2 ring-4 ring-sun/60' : 'bg-panel'}`}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setOver(false)
+          void onFile(e.dataTransfer.files?.[0])
+        }}
+      >
+        <Step n={3} title="Upload the filled-in file" />
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".xlsx,.xlsm,.csv,.tsv,.txt"
-            className="hidden"
-            onChange={(e) => void onFile(e.target.files?.[0])}
-          />
-          <Button variant="azure" disabled={reading} onClick={() => fileInput.current?.click()}>
-            <IconUpload /> {reading ? 'Reading…' : 'Choose Excel or CSV file'}
+          <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv,.tsv,.txt" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+          <Button variant="primary" className="h-13 px-5 text-lg" disabled={reading} onClick={() => fileInput.current?.click()}>
+            <IconUpload /> {reading ? 'Reading…' : 'Choose file'}
           </Button>
-          {file && (
+          <span className="hidden text-sm text-mute sm:inline">or drop it here</span>
+          {sources && (
             <span className="flex min-w-0 items-center gap-2 rounded-full bg-deep py-1 pr-1 pl-3.5 text-sm font-bold">
-              <span className="[overflow-wrap:anywhere]">
-                {file.name} · {file.rows.length} rows
-              </span>
-              <button
-                type="button"
-                aria-label="Remove file"
-                onClick={clearInput}
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-panel2"
-              >
+              <span className="[overflow-wrap:anywhere]">{sources.file}</span>
+              <button type="button" aria-label="Remove file" onClick={clearInput} className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-panel2">
                 <IconX size={16} />
               </button>
             </span>
           )}
         </div>
-        {!file && (
-          <>
-            <label htmlFor="paste" className="mt-4 block text-sm font-bold">
-              Or copy the cells in Excel and paste them here
-            </label>
+        {!sources && (
+          <details className="mt-4" open={!!pasted}>
+            <summary className="cursor-pointer text-sm font-bold text-mute">Or paste rows copied from Excel (program, component, quantity)</summary>
             <textarea
-              id="paste"
               value={pasted}
               onChange={(e) => {
                 setPasted(e.target.value)
                 setDone(null)
               }}
-              rows={6}
+              rows={5}
               spellCheck={false}
-              placeholder={`${P.code_label}\t${C.code_label}${rel.has_qty ? '\tQuantity' : ''}\n910B\tCL-1001${rel.has_qty ? '\t6' : ''}`}
-              className="mt-1.5 w-full rounded-xl border-2 border-line bg-deep p-3 font-mono text-sm text-white placeholder:text-mute/60 focus:border-azure focus:outline-none"
+              placeholder={'Program\tComponent\tQuantity\n910B\tW-clip 18 mm gray\t6'}
+              className="mt-2 w-full rounded-xl border-2 border-line bg-deep p-3 font-mono text-sm text-white placeholder:text-mute/60 focus:border-azure focus:outline-none"
             />
-            {pasted && (
-              <Button variant="ghost" className="mt-1" onClick={clearInput}>
-                Clear
-              </Button>
-            )}
-          </>
-        )}
-        {tooMany && (
-          <div className="mt-3">
-            <ErrorBox>
-              That is {sheet.length - 1} rows. Import at most {MAX_ROWS} rows at a time: split the sheet into smaller parts.
-            </ErrorBox>
-          </div>
+          </details>
         )}
       </section>
 
-      {/* 3. Preview */}
-      {plan && (
-        <section className="rounded-3xl bg-panel p-4 sm:p-5">
-          <Step n={3} title="Check and import" />
-
-          <ColumnsFound plan={plan} />
-
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-            <Count label={`New ${P.label_plural.toLowerCase()}`} n={counts.parents} />
-            <Count label={`New ${C.label_plural.toLowerCase()}`} n={counts.children} />
-            <Count label="New links" n={counts.links} />
-            {rel.has_qty && <Count label="Quantity changes" n={counts.qty} />}
-            <Count label="Rows skipped" n={skipped.length} bad />
-          </div>
-
-          <div className="mt-4 flex flex-col gap-2 rounded-2xl bg-deep p-3">
-            <CheckOption
-              on={update}
-              onChange={setUpdate}
-              label="Also change records that already exist"
-              help={`Fills in or changes names, fields${rel.has_qty ? ' and quantities' : ''} from the sheet. When off, existing records stay as they are and only empty quantities are filled.`}
-            />
-            {isAdmin && (
-              <CheckOption
-                on={verify}
-                onChange={setVerify}
-                label="Mark new records as verified"
-                help="Only if this sheet is already checked. Otherwise new records wait in Check, and practice does not use them yet."
-              />
-            )}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button variant="primary" className="h-13 px-6 text-lg" disabled={busy || ready.length === 0} onClick={() => void run()}>
-              <IconUpload /> {busy ? 'Importing…' : `Import ${ready.length} ${ready.length === 1 ? 'row' : 'rows'}`}
-            </Button>
-            {skipped.length > 0 && <span className="text-sm text-mute">Rows with a problem are skipped. Fix them in Excel and import again.</span>}
-          </div>
-
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-extrabold">Rows</h3>
-            <label className="flex cursor-pointer items-center gap-2 text-sm font-bold">
-              <input type="checkbox" className="h-5 w-5 accent-[#1f6fd6]" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} />
-              Only rows with notes
-            </label>
-          </div>
-          <div className="mt-2 flex flex-col divide-y-2 divide-ground rounded-2xl bg-deep">
-            {listed.slice(0, SHOWN).map((r) => (
-              <RowLine key={r.line} r={r} hasQty={rel.has_qty} qtyApplies={qtyApplies(r)} pLabel={P.label} cLabel={C.label} />
-            ))}
-            {listed.length === 0 && <div className="p-4 text-center text-mute">No rows with notes.</div>}
-          </div>
-          {listed.length > SHOWN && (
-            <p className="mt-2 text-sm text-mute">
-              Showing the first {SHOWN} of {listed.length} rows. All of them are imported.
-            </p>
-          )}
-        </section>
-      )}
+      {plan && <Preview plan={plan} applyChanges={applyChanges} setApplyChanges={setApplyChanges} verify={verify} setVerify={setVerify} isAdmin={isAdmin} busy={busy} onRun={() => void run(plan)} />}
     </div>
   )
 }
@@ -308,153 +223,213 @@ function Step({ n, title }: { n: number; title: string }) {
   )
 }
 
-function ColumnsFound({ plan }: { plan: Plan }) {
-  const found = plan.columns.filter((c) => plan.mapping[c.key] !== undefined)
-  const missing = plan.columns.filter((c) => plan.mapping[c.key] === undefined)
-  if (!plan.usedHeader)
-    return (
-      <div className="mt-3 flex gap-2.5 rounded-2xl border-2 border-sun/60 bg-sun/10 p-3 text-sm text-sun-soft">
-        <IconAlert className="mt-0.5 shrink-0" />
-        <p>
-          No column names found in the first row, so the columns are read in this order:{' '}
-          <b>
-            {plan.columns
-              .filter((c) => plan.mapping[c.key] !== undefined)
-              .sort((x, y) => plan.mapping[x.key]! - plan.mapping[y.key]!)
-              .map((c) => c.header)
-              .join(', ')}
-          </b>. If that is wrong, add the column names as the first row.
-        </p>
-      </div>
-    )
+export function Preview({
+  plan,
+  applyChanges,
+  setApplyChanges,
+  verify,
+  setVerify,
+  isAdmin,
+  busy,
+  onRun,
+}: {
+  plan: Plan
+  applyChanges: boolean
+  setApplyChanges: (v: boolean) => void
+  verify: boolean
+  setVerify: (v: boolean) => void
+  isAdmin: boolean
+  busy: boolean
+  onRun: () => void
+}) {
+  const sum = planSummary(plan, applyChanges)
+  const payload = importPayload(plan, applyChanges, false)
+  const work = payload.records.length + payload.links.length + payload.fields.length + payload.options.length
+  const newFields = plan.newFields.filter((f) => payload.fields.some((x) => x.type_id === f.type.id && x.key === f.key))
+  const newOptions = plan.newOptions.filter((o) => payload.options.some((x) => x.field_id === o.field.id && x.option === o.option))
+  const byType = new Map<string, { label: string; n: number }>()
+  for (const r of sum.newRecords) {
+    const x = byType.get(r.type.id) ?? { label: '', n: 0 }
+    x.n++
+    x.label = (x.n === 1 ? r.type.label : r.type.label_plural).toLowerCase()
+    byType.set(r.type.id, x)
+  }
+  const sheetOrder = (name: string) => {
+    const i = plan.read.findIndex((r) => r.sheet === name)
+    return i < 0 ? 99 : i
+  }
+  const order = (a: { sheet: string; line: number }, b: { sheet: string; line: number }) => sheetOrder(a.sheet) - sheetOrder(b.sheet) || a.line - b.line
+  const problemRows: Array<{ sheet: string; line: number; title: string; msgs: string[] }> = [
+    ...plan.records.filter((r) => r.problems.length).map((r) => ({ sheet: r.sheet, line: r.line, title: r.name || '(no name)', msgs: r.problems })),
+    ...plan.links
+      .filter((l) => !l.fromColumn && l.problems.length)
+      .map((l) => ({ sheet: l.sheet, line: l.line, title: `${l.parentText || '—'} → ${l.childText || '—'}`, msgs: l.problems })),
+  ].sort(order)
+  const warnRows: Array<{ sheet: string; line: number; title: string; msgs: string[] }> = [
+    ...plan.records.filter((r) => !r.problems.length && r.warnings.length).map((r) => ({ sheet: r.sheet, line: r.line, title: r.name, msgs: r.warnings })),
+    ...plan.links
+      .filter((l) => !l.fromColumn && !l.problems.length && l.warnings.length)
+      .map((l) => ({ sheet: l.sheet, line: l.line, title: `${l.parentText} → ${l.childText}`, msgs: l.warnings })),
+  ].sort(order)
+  const changeRows: Array<{ sheet: string; line: number; title: string; msgs: string[] }> = [
+    ...sum.changed.map((r) => ({ sheet: r.sheet, line: r.line, title: r.match ? displayName(r.match) : r.name, msgs: r.changes })),
+    ...plan.links
+      .filter((l) => !l.fromColumn && !l.problems.length && l.action === 'change')
+      .map((l) => ({ sheet: l.sheet, line: l.line, title: `${l.parentText} → ${l.childText}`, msgs: l.changes })),
+  ].sort(order)
+
   return (
-    <div className="mt-3 flex flex-col gap-1.5 text-sm">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-mute">Columns found:</span>
-        {found.map((c) => (
-          <span key={c.key} className="rounded-full bg-jade/25 px-2.5 py-0.5 font-bold text-jade-bright">
-            {c.header}
+    <section className="rounded-3xl bg-panel p-4 sm:p-5">
+      <Step n={4} title="Check and import" />
+      {plan.read.length > 0 && (
+        <p className="mt-2 text-sm text-mute">
+          Read: {plan.read.map((r) => `${r.sheet} (${r.rows} ${r.rows === 1 ? 'row' : 'rows'})`).join(' · ')}
+        </p>
+      )}
+      {plan.notices.map((n) => (
+        <Note key={n} tone="warn">
+          {n}
+        </Note>
+      ))}
+
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Count label={[...byType.values()].map((x) => `${x.n} ${x.label}`).join(', ') || 'nothing new'} n={sum.newRecords.length} title="New" />
+        <Count label={`${sum.newLinks} new · ${sum.changedLinks} changed`} n={sum.newLinks + sum.changedLinks} title="Links" />
+        <Count label={`${sum.same} already the same`} n={changeRows.length} title="Changes" />
+        <Count label="rows are left out" n={sum.rowsWithProblems} title="Problems" bad />
+      </div>
+
+      {(newFields.length > 0 || newOptions.length > 0) && (
+        <div className="mt-4 rounded-2xl border-2 border-azure/60 bg-azure/10 p-3">
+          <div className="font-extrabold">Also added to the app</div>
+          <ul className="mt-1 flex flex-col gap-0.5 text-sm">
+            {newFields.map((f) => (
+              <li key={`${f.type.id}-${f.key}`}>
+                New column <b>{f.label}</b> for {f.type.label_plural.toLowerCase()} ({f.kind === 'yesno' ? 'yes / no' : f.kind}, {f.rows} {f.rows === 1 ? 'row' : 'rows'})
+              </li>
+            ))}
+            {newOptions.map((o) => (
+              <li key={`${o.field.id}-${o.option}`}>
+                New choice <b>{o.option}</b> in {o.type.label} {o.field.label} ({o.rows} {o.rows === 1 ? 'row' : 'rows'})
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-sm text-mute">Change or remove them later in Settings › Structure.</p>
+        </div>
+      )}
+
+      {problemRows.length > 0 && (
+        <RowList title={`Problems (${problemRows.length})`} tone="bad" rows={problemRows} hint="These rows are left out. Fix them in Excel and upload the file again, or import the rest now." />
+      )}
+      {changeRows.length > 0 && (
+        <div className="mt-4">
+          <RowList title={`Changes to what is already in the app (${changeRows.length})`} tone="change" rows={changeRows} />
+          <label className="mt-2 flex cursor-pointer gap-3 rounded-2xl bg-deep p-3">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#1f6fd6]" checked={applyChanges} onChange={(e) => setApplyChanges(e.target.checked)} />
+            <span>
+              <span className="block font-bold">Apply these changes</span>
+              <span className="block text-sm text-mute">When off, only new records and links are added; what is already in the app stays as it is.</span>
+            </span>
+          </label>
+        </div>
+      )}
+      {warnRows.length > 0 && <RowList title={`Notes (${warnRows.length})`} tone="warn" rows={warnRows} hint="These rows are imported." />}
+      {sum.newRecords.length > 0 && <NewList records={sum.newRecords} />}
+
+      {isAdmin && sum.newRecords.length > 0 && (
+        <label className="mt-4 flex cursor-pointer gap-3 rounded-2xl bg-deep p-3">
+          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#1f6fd6]" checked={verify} onChange={(e) => setVerify(e.target.checked)} />
+          <span>
+            <span className="block font-bold">Mark new records as verified</span>
+            <span className="block text-sm text-mute">Only if this file is already checked. Otherwise new records wait in Check, and practice does not use them yet.</span>
+          </span>
+        </label>
+      )}
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <Button variant="primary" className="h-14 px-7 text-lg" disabled={busy || work === 0} onClick={onRun}>
+          <IconUpload /> {busy ? 'Importing…' : work === 0 ? 'Nothing to import' : sum.rowsWithProblems ? 'Import the rest' : 'Import'}
+        </Button>
+        {work === 0 && !sum.rowsWithProblems && <span className="text-sm text-mute">Everything in the file is already in the app.</span>}
+      </div>
+    </section>
+  )
+}
+
+function Note({ tone, children }: { tone: 'warn' | 'bad'; children: ReactNode }) {
+  return (
+    <div className={`mt-3 flex gap-2.5 rounded-2xl border-2 p-3 text-sm ${tone === 'bad' ? 'border-rose/60 bg-rose/10 text-rose' : 'border-sun/60 bg-sun/10 text-sun-soft'}`}>
+      <IconAlert className="mt-0.5 shrink-0" />
+      <p>{children}</p>
+    </div>
+  )
+}
+
+function Count({ title, n, label, bad }: { title: string; n: number; label: string; bad?: boolean }) {
+  return (
+    <div className={`rounded-2xl p-3 ${bad && n > 0 ? 'bg-rose/15' : 'bg-deep'}`}>
+      <div className="text-sm font-bold">{title}</div>
+      <div className={`text-3xl font-extrabold tabular-nums ${bad && n > 0 ? 'text-rose' : ''}`}>{n}</div>
+      <div className="text-sm text-mute [overflow-wrap:anywhere]">{label}</div>
+    </div>
+  )
+}
+
+function RowList({ title, tone, rows, hint }: { title: string; tone: 'bad' | 'change' | 'warn'; rows: Array<{ sheet: string; line: number; title: string; msgs: string[] }>; hint?: string }) {
+  const color = tone === 'bad' ? 'text-rose' : 'text-sun-soft'
+  return (
+    <div className="mt-4">
+      <h3 className={`text-lg font-extrabold ${tone === 'bad' ? 'text-rose' : ''}`}>{title}</h3>
+      {hint && <p className="text-sm text-mute">{hint}</p>}
+      <div className="mt-2 flex flex-col divide-y-2 divide-ground rounded-2xl bg-deep">
+        {rows.slice(0, SHOWN).map((r) => (
+          <div key={`${r.sheet}-${r.line}-${r.title}`} className="flex flex-col gap-0.5 px-3 py-2.5">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-xs font-bold text-mute">
+                {r.sheet} · row {r.line}
+              </span>
+              <span className="font-extrabold [overflow-wrap:anywhere]">{r.title}</span>
+            </div>
+            {r.msgs.map((m) => (
+              <div key={m} className={`flex items-start gap-1.5 text-sm ${color}`}>
+                {tone === 'bad' ? <IconX size={14} className="mt-1 shrink-0" /> : <IconAlert size={14} className="mt-0.5 shrink-0" />} {m}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      {rows.length > SHOWN && <p className="mt-1 text-sm text-mute">Showing the first {SHOWN} of {rows.length}.</p>}
+    </div>
+  )
+}
+
+function NewList({ records }: { records: PlanRecord[] }) {
+  return (
+    <details className="mt-4">
+      <summary className="cursor-pointer font-bold">Show what is new ({records.length})</summary>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {records.slice(0, 400).map((r) => (
+          <span key={`${r.type.id}-${r.line}-${r.name}`} className="rounded-full bg-deep px-3 py-1 text-sm">
+            <span className="text-mute">{r.type.label}:</span> <b>{r.name}</b>
+            {r.code && <span className="text-mute"> · {r.code}</span>}
           </span>
         ))}
       </div>
-      {missing.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-mute">Not in the sheet (left as is):</span>
-          {missing.map((c) => (
-            <span key={c.key} className="rounded-full bg-panel2 px-2.5 py-0.5 font-bold text-mute">
-              {c.header}
-            </span>
-          ))}
-        </div>
-      )}
-      {plan.unknownHeaders.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-mute">Not used:</span>
-          {plan.unknownHeaders.map((h, i) => (
-            <span key={`${h}-${i}`} className="rounded-full bg-sun/20 px-2.5 py-0.5 font-bold text-sun-soft">
-              {h}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
+    </details>
   )
 }
 
-function Count({ label, n, bad }: { label: string; n: number; bad?: boolean }) {
-  return (
-    <div className={`rounded-2xl p-3 ${bad && n > 0 ? 'bg-rose/15' : 'bg-deep'}`}>
-      <div className={`text-3xl font-extrabold tabular-nums ${bad && n > 0 ? 'text-rose' : ''}`}>{n}</div>
-      <div className="text-sm text-mute">{label}</div>
-    </div>
-  )
-}
-
-function CheckOption({ on, onChange, label, help }: { on: boolean; onChange: (v: boolean) => void; label: string; help: string }) {
-  return (
-    <label className="flex cursor-pointer gap-3 p-1">
-      <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#1f6fd6]" checked={on} onChange={(e) => onChange(e.target.checked)} />
-      <span>
-        <span className="block font-bold">{label}</span>
-        <span className="block text-sm text-mute">{help}</span>
-      </span>
-    </label>
-  )
-}
-
-function Tag({ tone, children }: { tone: 'new' | 'change' | 'same' | 'bad' | 'warn'; children: string }) {
-  const cls = {
-    new: 'bg-azure/30 text-white',
-    change: 'bg-sun/20 text-sun-soft',
-    same: 'bg-panel2 text-mute',
-    bad: 'bg-rose/20 text-rose',
-    warn: 'bg-sun/20 text-sun-soft',
-  }[tone]
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${cls}`}>{children}</span>
-}
-
-function RowLine({ r, hasQty, qtyApplies, pLabel, cLabel }: { r: PlannedRow; hasQty: boolean; qtyApplies: boolean; pLabel: string; cLabel: string }) {
-  const nothing = !r.newParent && !r.newChild && !r.newLink && !qtyApplies
-  return (
-    <div className="flex flex-col gap-1 px-3 py-2.5">
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="w-14 shrink-0 text-xs font-bold text-mute">Line {r.line}</span>
-        <span className="font-extrabold [overflow-wrap:anywhere]">{r.parentCode || '—'}</span>
-        {r.childCode && (
-          <>
-            <span className="text-mute">→</span>
-            <span className="font-extrabold [overflow-wrap:anywhere]">{r.childCode}</span>
-          </>
-        )}
-        {hasQty && r.qty !== null && <span className="font-bold text-sun-soft">×{r.qty}</span>}
-        <span className="flex flex-wrap gap-1">
-          {r.row && r.newParent && <Tag tone="new">{`New ${pLabel.toLowerCase()}`}</Tag>}
-          {r.row && r.newChild && <Tag tone="new">{`New ${cLabel.toLowerCase()}`}</Tag>}
-          {r.row && r.newLink && r.childCode && <Tag tone="new">New link</Tag>}
-          {r.row && r.qtyChange && qtyApplies && <Tag tone="change">{`Quantity ${r.qtyChange.from ?? 'empty'} → ${r.qtyChange.to}`}</Tag>}
-          {r.row && r.qtyChange && !qtyApplies && <Tag tone="same">{`Keeps ${r.qtyChange.from} (sheet says ${r.qtyChange.to})`}</Tag>}
-          {r.row && nothing && !r.qtyChange && <Tag tone="same">Already there</Tag>}
-          {!r.row && <Tag tone="bad">Skipped</Tag>}
-        </span>
-      </div>
-      {r.problems.map((p) => (
-        <div key={p} className="flex items-start gap-1.5 pl-16 text-sm text-rose">
-          <IconX size={14} className="mt-1 shrink-0" /> {p}
-        </div>
-      ))}
-      {r.warnings.map((w) => (
-        <div key={w} className="flex items-start gap-1.5 pl-16 text-sm text-sun-soft">
-          <IconAlert size={14} className="mt-0.5 shrink-0" /> {w}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function DoneBox({
-  result,
-  P,
-  C,
-  verified,
-  isAdmin,
-  onClose,
-}: {
-  result: ImportResult
-  P: EntityType
-  C: EntityType
-  verified: boolean
-  isAdmin: boolean
-  onClose: () => void
-}) {
-  const say = (n: number, one: string, many: string) => (n === 1 ? one : many)
-  const parts = [
-    [result.new_parents, `new ${say(result.new_parents, P.label, P.label_plural).toLowerCase()}`],
-    [result.new_children, `new ${say(result.new_children, C.label, C.label_plural).toLowerCase()}`],
-    [result.new_links, say(result.new_links, 'new link', 'new links')],
-    [result.updated_links, say(result.updated_links, 'quantity changed', 'quantities changed')],
-    [result.updated, say(result.updated, 'record changed', 'records changed')],
-  ] as const
-  const made = result.new_parents + result.new_children
+function DoneBox({ result, verified, isAdmin, items, onClose }: { result: ImportResult; verified: boolean; isAdmin: boolean; items: Item[]; onClose: () => void }) {
+  const parts: Array<[number, string, string]> = [
+    [result.new_records, 'new record', 'new records'],
+    [result.updated_records, 'record changed', 'records changed'],
+    [result.new_links, 'new link', 'new links'],
+    [result.updated_links, 'quantity changed', 'quantities changed'],
+    [result.removed_links, 'old link removed', 'old links removed'],
+    [result.new_fields, 'new column', 'new columns'],
+    [result.new_options, 'new choice', 'new choices'],
+  ]
+  const noPhoto = items.filter((i) => !i.is_sample && i.photos.length === 0).length
   return (
     <div role="status" className="flex flex-col gap-2 rounded-3xl bg-[#0b7a4c] p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -466,13 +441,16 @@ function DoneBox({
         </button>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 font-bold">
-        {parts.map(([n, label]) => (
-          <span key={label}>
-            <span className="text-2xl tabular-nums">{n}</span> {label}
-          </span>
-        ))}
+        {parts
+          .filter(([n]) => n > 0)
+          .map(([n, one, many]) => (
+            <span key={one}>
+              <span className="text-2xl tabular-nums">{n}</span> {n === 1 ? one : many}
+            </span>
+          ))}
+        {parts.every(([n]) => n === 0) && <span>Nothing needed to change.</span>}
       </div>
-      {made > 0 && !verified && (
+      {result.new_records > 0 && !verified && (
         <p className="font-medium">
           The new records wait in Check until an admin verifies them.{' '}
           {isAdmin && (
@@ -482,6 +460,8 @@ function DoneBox({
           )}
         </p>
       )}
+      {noPhoto > 0 && <p className="font-medium">Next: photos. {noPhoto} {noPhoto === 1 ? 'record has' : 'records have'} no photo yet.</p>}
     </div>
   )
 }
+

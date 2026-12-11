@@ -349,7 +349,9 @@ export function Play() {
               {!q.hideSubjectLabel && (
                 <div className="flex items-baseline gap-2 px-4 pb-3 text-ground">
                   <span className="text-lg font-extrabold [overflow-wrap:anywhere]">{codeOf(q.subject)}</span>
-                  {q.subject.code && q.subject.name && <span className="truncate text-[15px] text-[#4a5280]">{q.subject.name}</span>}
+                  {q.subject.code && q.subject.name && q.subject.code !== q.subject.name && (
+                    <span className="truncate text-[15px] text-[#4a5280]">{q.subject.code}</span>
+                  )}
                 </div>
               )}
             </div>

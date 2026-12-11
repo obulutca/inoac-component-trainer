@@ -193,9 +193,9 @@ function WaitingCard({
       <div className="min-w-0 flex-1 basis-48">
         <div className="text-xs font-bold tracking-wide text-mute uppercase">{type?.label}</div>
         <Link to={href} className="text-lg leading-tight font-extrabold [overflow-wrap:anywhere] hover:underline">
-          {item.code || '—'}
+          {codeOf(item)}
         </Link>
-        <div className={`text-sm ${item.name ? 'text-mute' : 'text-mute/70 italic'}`}>{item.name || 'No name'}</div>
+        {item.code && item.code !== item.name && <div className="text-sm text-mute">{item.code}</div>}
         <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
           {fields
             .filter((f) => item.data[f.key] !== undefined && item.data[f.key] !== '')

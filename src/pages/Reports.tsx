@@ -16,6 +16,7 @@ import {
   type ReportData,
 } from '../lib/results'
 import { downloadBlob, toCsv } from '../lib/sheet'
+import { codeOf } from '../lib/quiz'
 import { useStructure } from '../lib/structure'
 import type { Item } from '../lib/types'
 
@@ -334,7 +335,7 @@ function buildMatrix(view: View, items: Map<string, Item>) {
     if (x.is_right) t.right++
     totals.set(a.operator_id, t)
     const item = x.parent_id ? items.get(x.parent_id) : undefined
-    cols.set(col, col === NO_PROGRAM ? 'Parts by photo' : item?.code || x.parent_label || '?')
+    cols.set(col, col === NO_PROGRAM ? 'Parts by photo' : (item ? codeOf(item) : null) || x.parent_label || '?')
     const k = `${a.operator_id}|${col}`
     const c = cells.get(k) ?? { right: 0, total: 0 }
     c.total++
@@ -536,7 +537,7 @@ function ItemChip({ item, label, tone }: { item?: Item; label: string; tone: 'ri
   const inner = (
     <span className="flex items-center gap-2">
       <Thumb photo={item?.photos[0]} className="h-10 w-12 shrink-0" />
-      <span className={`font-extrabold [overflow-wrap:anywhere] ${tone === 'right' ? 'text-jade-bright' : 'text-rose'}`}>{item?.code || label}</span>
+      <span className={`font-extrabold [overflow-wrap:anywhere] ${tone === 'right' ? 'text-jade-bright' : 'text-rose'}`}>{item ? codeOf(item) : label}</span>
     </span>
   )
   return item ? <ItemLink item={item}>{inner}</ItemLink> : inner
@@ -583,7 +584,7 @@ function Hardest({ answers, items }: { answers: Answer[]; items: Map<string, Ite
               <div className="min-w-0 flex-1">
                 {item ? (
                   <ItemLink item={item}>
-                    <span className="font-extrabold [overflow-wrap:anywhere]">{item.code || item.name}</span>
+                    <span className="font-extrabold [overflow-wrap:anywhere]">{codeOf(item)}</span>
                   </ItemLink>
                 ) : (
                   <span className="font-extrabold">Deleted record</span>

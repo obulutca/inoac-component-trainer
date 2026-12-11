@@ -8,8 +8,11 @@ import { Thumb } from '../components/Thumb'
 import { Button, Confirm, ErrorBox, Loading, SamplePill, StatusPill, Stepper } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import {
+  byName,
   childLinks,
+  codeHint,
   deleteItem,
+  displayName,
   errorText,
   getItem,
   parentLinks,
@@ -126,9 +129,9 @@ export function ItemDetail() {
     if (!other) return null
     const links = (side === 'child' ? children : parents)
       .filter((l) => l.relation_type_id === rel.id)
-      .sort((a, b) => (a.item.code ?? '').localeCompare(b.item.code ?? ''))
+      .sort((a, b) => byName(a.item, b.item))
     const total = links.reduce((sum, l) => sum + (l.qty ?? 0), 0)
-    const title = side === 'child' ? other.label_plural : `Used on ${other.label_plural.toLowerCase()}`
+    const title = side === 'child' || !rel.has_qty ? other.label_plural : `Used on ${other.label_plural.toLowerCase()}`
     return (
       <section key={`${rel.id}-${side}`} className="rounded-3xl bg-panel p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -159,20 +162,20 @@ export function ItemDetail() {
               <Link to={`/t/${other.key}/${l.item.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                 <Thumb photo={l.item.photos[0]} className="h-12 w-16 shrink-0" />
                 <div className="min-w-0">
-                  <div className="font-extrabold [overflow-wrap:anywhere]">{l.item.code || '—'}</div>
-                  <div className={`truncate text-sm ${l.item.name ? 'text-mute' : 'text-mute/70 italic'}`}>{l.item.name || 'No name'}</div>
+                  <div className="font-extrabold [overflow-wrap:anywhere]">{displayName(l.item)}</div>
+                  {codeHint(l.item) && <div className="truncate text-sm text-mute">{codeHint(l.item)}</div>}
                 </div>
               </Link>
               {rel.has_qty &&
                 (canEdit ? (
-                  <Stepper value={l.qty ?? 0} onChange={(v) => changeQty(l, v, side)} label={`quantity of ${l.item.code ?? 'part'}`} />
+                  <Stepper value={l.qty ?? 0} onChange={(v) => changeQty(l, v, side)} label={`quantity of ${displayName(l.item)}`} />
                 ) : (
                   <span className="text-lg font-extrabold whitespace-nowrap">× {l.qty ?? 0}</span>
                 ))}
               {canEdit && (
                 <button
                   type="button"
-                  aria-label={`Remove ${l.item.code ?? 'item'}`}
+                  aria-label={`Remove ${displayName(l.item)}`}
                   onClick={() => void run('Removing…', () => removeLink(l.id))}
                   className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white"
                 >
@@ -227,11 +230,13 @@ export function ItemDetail() {
 
         <div className="flex min-w-0 flex-col gap-4">
           <div>
-            <div className="text-sm font-bold text-mute">
-              {type.label} · {type.code_label}
-            </div>
-            <h1 className="text-[34px] leading-tight font-extrabold break-words sm:text-[42px]">{current.code || '—'}</h1>
-            <div className={`text-lg ${current.name ? '' : 'text-mute italic'}`}>{current.name || 'No name'}</div>
+            <div className="text-sm font-bold text-mute">{type.label}</div>
+            <h1 className="text-[34px] leading-tight font-extrabold break-words sm:text-[42px]">{displayName(current)}</h1>
+            {current.code && (
+              <div className="text-lg">
+                <span className="text-mute">{type.code_label}:</span> <b>{current.code}</b>
+              </div>
+            )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               <StatusPill status={current.status} />
               {current.is_sample && <SamplePill />}
@@ -284,7 +289,7 @@ export function ItemDetail() {
       {picker && (
         <ItemPicker
           type={picker.other}
-          title={picker.side === 'child' ? `Add ${picker.other.label.toLowerCase()} to ${current.code ?? 'this'}` : `Add to ${picker.other.label.toLowerCase()}`}
+          title={picker.side === 'child' ? `Add ${picker.other.label.toLowerCase()} to ${displayName(current)}` : `Add to ${picker.other.label.toLowerCase()}`}
           exclude={
             new Set(
               (picker.side === 'child' ? children : parents)
@@ -322,7 +327,7 @@ export function ItemDetail() {
 
       {confirm === 'item' && (
         <Confirm
-          title={`Delete ${current.code || 'this record'}?`}
+          title={`Delete ${displayName(current)}?`}
           body={`The ${type.label.toLowerCase()}, its photos and its links are removed for everyone. This cannot be undone.`}
           confirmLabel="Delete"
           busy={busy !== null}

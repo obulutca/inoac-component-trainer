@@ -7,3 +7,5 @@ dist
 .claude/
 # Original logo file; the app uses the cropped copy in src/assets
 /logo.png
+# Codex task texts and usage log (local only)
+tools/gorevler/

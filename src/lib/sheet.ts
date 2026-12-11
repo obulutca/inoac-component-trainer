@@ -128,8 +128,14 @@ function columnIndex(ref: string): number {
   return n - 1
 }
 
-/** First worksheet of an .xlsx file as rows of text. */
-export async function readXlsx(file: Blob): Promise<Rows> {
+export interface SheetRows {
+  name: string
+  /** rows[i] = Excel row i + 1 (missing rows are empty), cells trimmed. */
+  rows: Rows
+}
+
+/** Every visible worksheet of an .xlsx file, in workbook order, with row positions kept. */
+export async function readWorkbook(file: Blob): Promise<SheetRows[]> {
   const buf = await file.arrayBuffer()
   const zip = readZipDirectory(buf)
   const text = async (name: string) => {
@@ -137,16 +143,21 @@ export async function readXlsx(file: Blob): Promise<Rows> {
     return e ? readZipText(buf, e) : null
   }
 
-  // Which file is the first sheet?
-  let sheetPath = 'xl/worksheets/sheet1.xml'
+  const sheets: Array<{ name: string; path: string }> = []
   const workbook = await text('xl/workbook.xml')
   const rels = await text('xl/_rels/workbook.xml.rels')
   if (workbook && rels) {
-    const first = all(xml(workbook), 'sheet')[0]
-    const rid = first?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') ?? first?.getAttribute('r:id')
-    const target = all(xml(rels), 'Relationship').find((r) => r.getAttribute('Id') === rid)?.getAttribute('Target')
-    if (target) sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
+    const relList = all(xml(rels), 'Relationship')
+    for (const sh of all(xml(workbook), 'sheet')) {
+      if (sh.getAttribute('state') === 'hidden' || sh.getAttribute('state') === 'veryHidden') continue
+      const rid = sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') ?? sh.getAttribute('r:id')
+      const target = relList.find((r) => r.getAttribute('Id') === rid)?.getAttribute('Target')
+      if (!target) continue
+      const path = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
+      sheets.push({ name: sh.getAttribute('name') ?? '', path })
+    }
   }
+  if (!sheets.length) sheets.push({ name: 'Sheet1', path: 'xl/worksheets/sheet1.xml' })
 
   const shared: string[] = []
   const sst = await text('xl/sharedStrings.xml')
@@ -162,28 +173,40 @@ export async function readXlsx(file: Blob): Promise<Rows> {
     }
   }
 
-  const sheet = await text(sheetPath)
-  if (!sheet) throw new Error('Could not find a sheet in this Excel file.')
-  const rows: Rows = []
-  for (const r of all(xml(sheet), 'row')) {
-    const row: string[] = []
-    for (const c of all(r, 'c')) {
-      const ref = c.getAttribute('r')
-      const col = ref ? columnIndex(ref) : row.length
-      const type = c.getAttribute('t')
-      const v = all(c, 'v')[0]?.textContent ?? ''
-      let value = v
-      if (type === 's') value = shared[Number(v)] ?? ''
-      else if (type === 'inlineStr') value = all(c, 't').map((t) => t.textContent ?? '').join('')
-      else if (type === 'b') value = v === '1' ? 'TRUE' : 'FALSE'
-      while (row.length < col) row.push('')
-      row[col] = value
+  const out: SheetRows[] = []
+  for (const sh of sheets) {
+    const sheet = await text(sh.path)
+    if (!sheet) continue
+    const rows: Rows = []
+    for (const r of all(xml(sheet), 'row')) {
+      const row: string[] = []
+      for (const c of all(r, 'c')) {
+        const ref = c.getAttribute('r')
+        const col = ref ? columnIndex(ref) : row.length
+        const type = c.getAttribute('t')
+        const v = all(c, 'v')[0]?.textContent ?? ''
+        let value = v
+        if (type === 's') value = shared[Number(v)] ?? ''
+        else if (type === 'inlineStr') value = all(c, 't').map((t) => t.textContent ?? '').join('')
+        else if (type === 'b') value = v === '1' ? 'TRUE' : 'FALSE'
+        else if (type === 'e') value = ''
+        while (row.length < col) row.push('')
+        row[col] = value.trim()
+      }
+      const index = Number(r.getAttribute('r') ?? rows.length + 1) - 1
+      while (rows.length < index) rows.push([])
+      rows[index] = row
     }
-    const index = Number(r.getAttribute('r') ?? rows.length + 1) - 1
-    while (rows.length < index) rows.push([])
-    rows[index] = row
+    out.push({ name: sh.name, rows })
   }
-  return tidy(rows)
+  if (!out.length) throw new Error('Could not find a sheet in this Excel file.')
+  return out
+}
+
+/** First worksheet of an .xlsx file as rows of text (empty rows dropped). */
+export async function readXlsx(file: Blob): Promise<Rows> {
+  const [first] = await readWorkbook(file)
+  return tidy(first.rows)
 }
 
 /** Any supported file: .xlsx, .csv, .tsv or .txt. */

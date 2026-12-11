@@ -101,14 +101,15 @@ function tipsFor(data: QuizData, right: Item, wrong: Item[]): Record<string, str
   return Object.keys(tips).length ? tips : undefined
 }
 
+/** What a record is called in questions and answers: its name (the code only for old records without one). */
 export function codeOf(item: Item): string {
-  return item.code?.trim() || item.name?.trim() || '—'
+  return item.name?.trim() || item.code?.trim() || '—'
 }
 
 function codeAndName(item: Item): string {
   const code = item.code?.trim()
   const name = item.name?.trim()
-  return code && name ? `${code} ${name}` : code || name || '—'
+  return code && name && code.toLowerCase() !== name.toLowerCase() ? `${name} (${code})` : name || code || '—'
 }
 
 function shuffle<T>(list: T[]): T[] {
@@ -224,7 +225,8 @@ function qtyText(qty: number | null | undefined): string {
 }
 
 function itemOption(item: Item): Option {
-  return { key: item.id, label: codeOf(item), sub: item.code?.trim() && item.name?.trim() ? item.name.trim() : undefined, item }
+  const code = item.code?.trim()
+  return { key: item.id, label: codeOf(item), sub: code && code.toLowerCase() !== codeOf(item).toLowerCase() ? code : undefined, item }
 }
 
 type Maker = (v: RelationView) => Question | null

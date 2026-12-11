@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { errorText, listItems } from '../lib/data'
+import { codeHint, displayName, errorText, listItems } from '../lib/data'
 import type { EntityType, Item } from '../lib/types'
 import { IconSearch } from './icons'
 import { Thumb } from './Thumb'
@@ -45,7 +45,7 @@ export function ItemPicker({
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={`Search ${type.code_label.toLowerCase()} or name`}
+            placeholder={`Search name or ${type.code_label.toLowerCase()}`}
             className="pl-11"
             aria-label="Search"
           />
@@ -63,8 +63,8 @@ export function ItemPicker({
             >
               <Thumb photo={i.photos[0]} className="h-12 w-16 shrink-0" />
               <div className="min-w-0">
-                <div className="font-bold [overflow-wrap:anywhere]">{i.code || '—'}</div>
-                <div className={`truncate text-sm ${i.name ? 'text-mute' : 'text-mute/70 italic'}`}>{i.name || 'No name'}</div>
+                <div className="font-bold [overflow-wrap:anywhere]">{displayName(i)}</div>
+                {codeHint(i) && <div className="truncate text-sm text-mute">{codeHint(i)}</div>}
               </div>
             </button>
           ))}
