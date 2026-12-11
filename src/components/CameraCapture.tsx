@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type JSX, type PointerEvent } from 'react'
-import { IconPlus, IconX } from './icons'
-import { Button, ErrorBox } from './ui'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX, type PointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { IconMore, IconPlus, IconX } from './icons'
+import { Button } from './ui'
 
 type CameraCapabilities = MediaTrackCapabilities & { torch?: boolean; zoom?: MediaSettingsRange }
 type CameraSettings = MediaTrackSettings & { torch?: boolean; zoom?: number }
@@ -14,10 +15,11 @@ const deviceKey = 'camera-device-id'
 const cameraSize = { width: { ideal: 1920 }, height: { ideal: 1440 } }
 const virtualLens = /triple|dual wide/i
 const digitalRange: ZoomRange = { mode: 'digital', min: 1, max: 4 }
-const bracket = 'absolute size-[22px] rounded-[2px] border-sun'
-const roundButton = 'grid size-11 cursor-pointer place-items-center rounded-full bg-black/40 backdrop-blur'
-const actionButton = 'h-11 min-w-0 cursor-pointer truncate rounded-full bg-white/15 px-4 font-bold'
-const reviewButton = 'h-14 cursor-pointer rounded-2xl px-4 text-lg font-bold'
+const reducedMotion = '(prefers-reduced-motion: reduce)'
+const cardBottom = 'max(8px, env(safe-area-inset-bottom))'
+const roundButton = 'grid size-11 cursor-pointer place-items-center rounded-full bg-black/45 text-white backdrop-blur'
+const pillButton = 'flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-full'
+const reviewButton = 'h-11 rounded-full! px-5! text-sm'
 
 export function cameraSupported(): boolean {
   return typeof window !== 'undefined' && window.isSecureContext &&
@@ -53,7 +55,7 @@ function clampZoom(zoom: number, range: ZoomRange): number {
 }
 
 function zoomText(zoom: number): string {
-  return `${Number(zoom.toFixed(2))}×`
+  return `${Number(zoom.toFixed(2))}×`.replace(/^0\./, '.')
 }
 
 function zoomMatches(actual: number | undefined, wanted: number): boolean {
@@ -102,6 +104,8 @@ function ZoomPicker({ controls, onZoom }: { controls: CameraControls; onZoom: (z
   const holdTimer = useRef<number>(0)
   const held = useRef(false)
   const dragging = useRef(false)
+  const sliderRef = useRef<HTMLInputElement>(null)
+  const focusSlider = useRef(false)
   const levels = (controls.mode === 'hardware' ? [0.5, 1, 2, 4] : [1, 2, 3])
     .filter((zoom) => zoom >= controls.min && zoom <= controls.max)
   if (!levels.length) levels.push(controls.min)
@@ -109,8 +113,6 @@ function ZoomPicker({ controls, onZoom }: { controls: CameraControls; onZoom: (z
   const span = Math.log(controls.max / controls.min) || 1
   const toSlider = (zoom: number) => (1000 * Math.log(zoom / controls.min)) / span
   const fromSlider = (value: number) => controls.min * Math.exp((value / 1000) * span)
-  const active = levels.reduce((closest, level) =>
-    Math.abs(controls.zoom - level) < Math.abs(controls.zoom - closest) ? level : closest)
 
   useEffect(() => () => {
     window.clearTimeout(hideTimer.current)
@@ -119,6 +121,10 @@ function ZoomPicker({ controls, onZoom }: { controls: CameraControls; onZoom: (z
 
   useEffect(() => {
     if (!open) return
+    if (focusSlider.current) {
+      focusSlider.current = false
+      sliderRef.current?.focus({ preventScroll: true })
+    }
     function endDrag() {
       if (!dragging.current) return
       dragging.current = false
@@ -138,11 +144,6 @@ function ZoomPicker({ controls, onZoom }: { controls: CameraControls; onZoom: (z
     if (!dragging.current) hideTimer.current = window.setTimeout(() => setOpen(false), 2500)
   }
 
-  function showSlider() {
-    setOpen(true)
-    scheduleHide()
-  }
-
   function stopHold() {
     window.clearTimeout(holdTimer.current)
     if (held.current) scheduleHide()
@@ -154,9 +155,46 @@ function ZoomPicker({ controls, onZoom }: { controls: CameraControls; onZoom: (z
   }
 
   return (
-    <div className="camera-zoom relative z-10 flex justify-center" role="group" aria-label="Zoom controls">
+    <>
+      <button type="button" aria-label={`Zoom ${zoomText(controls.zoom)}`} aria-expanded={open} aria-keyshortcuts="ArrowDown"
+        className={`${pillButton} col-start-1 row-start-1 justify-self-end touch-manipulation select-none [-webkit-touch-callout:none]`}
+        onContextMenu={(event) => event.preventDefault()}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          held.current = false
+          stopHold()
+          holdTimer.current = window.setTimeout(() => {
+            held.current = true
+            setOpen(true)
+            window.clearTimeout(hideTimer.current)
+          }, 450)
+        }}
+        onPointerUp={stopHold} onPointerLeave={stopHold} onPointerCancel={stopHold}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown') return
+          event.preventDefault()
+          if (open) sliderRef.current?.focus({ preventScroll: true })
+          else {
+            focusSlider.current = true
+            setOpen(true)
+          }
+        }}
+        onClick={(event) => {
+          if (held.current && event.detail !== 0) {
+            held.current = false
+            scheduleHide()
+            return
+          }
+          const next = levels.find((level) => level > controls.zoom && !zoomMatches(controls.zoom, level)) ?? levels[0]
+          onZoom(next)
+          if (open) scheduleHide()
+        }}>
+        <span className={`grid h-9 min-w-12 place-items-center rounded-full bg-black/45 px-2 text-sm font-bold backdrop-blur ${controls.zoom === 1 ? 'text-white' : 'text-sun-soft'}`}>
+          {zoomText(controls.zoom)}
+        </span>
+      </button>
       {open && (
-        <div className="camera-zoom-slider absolute bottom-full left-1/2 mb-1 w-[min(260px,85vw)] -translate-x-1/2 rounded-full bg-black/60 px-4 backdrop-blur">
+        <div className="absolute bottom-full left-1/2 z-10 mb-2 w-[min(260px,100%)] -translate-x-1/2 rounded-full bg-black/60 px-4 backdrop-blur">
           <div className="relative flex h-11 items-center">
             <div aria-hidden="true" className="pointer-events-none absolute inset-x-2 bottom-2">
               {levels.map((level) => (
@@ -164,8 +202,9 @@ function ZoomPicker({ controls, onZoom }: { controls: CameraControls; onZoom: (z
                   style={{ left: `${toSlider(level) / 10}%` }} />
               ))}
             </div>
-            <input type="range" aria-label="Zoom" aria-valuetext={zoomText(controls.zoom)}
+            <input ref={sliderRef} type="range" aria-label="Zoom" aria-valuetext={zoomText(controls.zoom)}
               min={0} max={1000} step="any" value={toSlider(controls.zoom)}
+              onFocus={() => window.clearTimeout(hideTimer.current)}
               onPointerDown={() => {
                 dragging.current = true
                 window.clearTimeout(hideTimer.current)
@@ -174,51 +213,17 @@ function ZoomPicker({ controls, onZoom }: { controls: CameraControls; onZoom: (z
               onChange={(event) => {
                 const zoom = fromSlider(event.currentTarget.valueAsNumber)
                 onZoom(levels.find((level) => Math.abs(Math.log(level / zoom)) < 0.04) ?? zoom)
-                scheduleHide()
+                if (document.activeElement !== event.currentTarget) scheduleHide()
               }}
               className="h-11 w-full cursor-pointer touch-none accent-sun" />
           </div>
         </div>
       )}
-      {levels.map((level) => (
-        <button key={level} type="button" aria-label={`Zoom ${zoomText(level)}`} aria-pressed={level === active}
-          aria-expanded={level === active && open}
-          className="camera-zoom-level grid size-11 cursor-pointer touch-manipulation select-none place-items-center rounded-full [-webkit-touch-callout:none]"
-          onContextMenu={(event) => event.preventDefault()}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return
-            held.current = false
-            stopHold()
-            holdTimer.current = window.setTimeout(() => {
-              held.current = true
-              setOpen(true)
-              window.clearTimeout(hideTimer.current)
-            }, 450)
-          }}
-          onPointerUp={stopHold} onPointerLeave={stopHold} onPointerCancel={stopHold}
-          onClick={(event) => {
-            if (held.current && event.detail !== 0) {
-              held.current = false
-              scheduleHide()
-              return
-            }
-            if (level === active) showSlider()
-            else {
-              onZoom(level)
-              if (open) scheduleHide()
-            }
-          }}
-        >
-          <span className={`grid size-10 place-items-center rounded-full bg-black/45 text-sm font-bold tracking-tight backdrop-blur ${level === active ? 'text-sun-soft' : 'text-white'}`}>
-            {level === active ? zoomText(controls.zoom) : String(level).replace(/^0\./, '.')}
-          </span>
-        </button>
-      ))}
-    </div>
+    </>
   )
 }
 
-export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, onFallback, doneLabel = 'Done', action, toast }: {
+export function CameraCapture({ title, subtitle, onPhoto, onClose, onFallback, doneLabel = 'Done', action, toast, anchor, closeOnUse = false }: {
   title?: string
   subtitle?: string
   onPhoto: (file: File) => void
@@ -227,10 +232,18 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
   doneLabel?: string
   action?: { label: string; onClick: () => void }
   toast?: string
+  anchor?: HTMLElement | null
+  /** Close the card after "Use photo" (one photo per opening, like a chat app). The photo round keeps it open. */
+  closeOnUse?: boolean
 }): JSX.Element {
-  const dialogRef = useRef<HTMLDialogElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
-  const backgroundRef = useRef<HTMLVideoElement>(null)
+  const shutterRef = useRef<HTMLButtonElement>(null)
+  const reviewRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const exitCallback = useRef<(() => void) | null>(null)
+  const exitTimer = useRef(0)
+  const cardDrag = useRef<{ id: number; startY: number; lastY: number; lastTime: number; velocity: number } | null>(null)
   const stopRef = useRef<(() => void) | null>(null)
   const changeControls = useRef<((values: Partial<CameraValues>) => void) | null>(null)
   const captureRevision = useRef(0)
@@ -238,13 +251,15 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
   const [status, setStatus] = useState<'starting' | 'live' | 'error'>('starting')
   const [controls, setControls] = useState<CameraControls | null>(null)
   const [preview, setPreview] = useState<File | null>(null)
-  const [accepted, setAccepted] = useState<{ file: File; count: number } | null>(null)
+  const [acceptedCount, setAcceptedCount] = useState(0)
   const [capturing, setCapturing] = useState(false)
   const [captureError, setCaptureError] = useState(false)
   const [flashing, setFlashing] = useState(false)
-  const [hintVisible, setHintVisible] = useState(true)
-  const [zoomVisible, setZoomVisible] = useState(false)
-  const zoomNoticeTimer = useRef(0)
+  const [entered, setEntered] = useState(false)
+  const [closing, setClosing] = useState(false)
+  const [dragOffset, setDragOffset] = useState<number | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [centeringToast, setCenteringToast] = useState<'pending' | 'visible' | 'done'>('pending')
   const pinch = useRef({
     pointers: new Map<number, { x: number; y: number }>(),
     start: null as { distance: number; zoom: number } | null,
@@ -254,12 +269,9 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
   })
 
   useEffect(() => {
-    const dialog = dialogRef.current
     const video = videoRef.current
-    const background = backgroundRef.current
-    if (!dialog || !video || !background) return
+    if (!video) return
 
-    dialog.showModal()
     let closed = false
     let requestPending = false
     let retryWhenVisible = false
@@ -275,7 +287,6 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
       stopStream(stream)
       stream = null
       if (video) video.srcObject = null
-      if (background) background.srcObject = null
     }
 
     function stop() {
@@ -361,7 +372,7 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
     }
 
     async function start() {
-      if (closed || document.hidden || requestPending || stream || !video || !background) return
+      if (closed || document.hidden || requestPending || stream || !video) return
       if (!cameraSupported()) {
         fail()
         return
@@ -436,10 +447,6 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
         listedLabel = cameras.find((device) => device.deviceId === runningId)?.label || listedLabel
         const uiBase = virtualLens.test(track.label) || virtualLens.test(listedLabel) ? 2 : 1
         video.srcObject = stream
-        background.srcObject = stream
-        void background.play().catch(() => {
-          // The viewfinder can still play if the decorative background cannot.
-        })
         await Promise.all([video.play(), prepareControls(track, uiBase, isCurrent)])
         if (isCurrent()) {
           rememberDevice(runningId || null)
@@ -477,7 +484,6 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
       stop()
       stopRef.current = null
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      dialog.close()
     }
   }, [])
 
@@ -487,18 +493,142 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
     return () => window.clearTimeout(timer)
   }, [flashing])
 
-  useEffect(() => {
-    if (status !== 'live' || !hintVisible) return
-    const timer = window.setTimeout(() => setHintVisible(false), 4000)
-    return () => window.clearTimeout(timer)
-  }, [status, hintVisible])
+  const interactive = status === 'live' && !preview && !closing
 
-  const interactive = status === 'live' && !preview
+  useLayoutEffect(() => {
+    if (window.matchMedia(reducedMotion).matches) {
+      setEntered(true)
+      return
+    }
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => setEntered(true))
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [])
+
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    if (!card) return
+    const bodyStyle = document.body.style
+    const previousPadding = bodyStyle.getPropertyValue('padding-bottom')
+    const previousPriority = bodyStyle.getPropertyPriority('padding-bottom')
+
+    const reserveSpace = (height: number) => {
+      bodyStyle.paddingBottom = `${height + 16}px`
+      if (!anchor) return
+      const bottom = Number.parseFloat(window.getComputedStyle(card).bottom)
+      const cardTop = window.innerHeight - bottom - height
+      const distance = anchor.getBoundingClientRect().bottom - cardTop + 8
+      if (distance > 0) {
+        window.scrollBy({ top: distance, behavior: window.matchMedia(reducedMotion).matches ? 'instant' : 'smooth' })
+      }
+    }
+
+    let height = card.getBoundingClientRect().height
+    reserveSpace(height)
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry || height === entry.contentRect.height) return
+      height = entry.contentRect.height
+      reserveSpace(height)
+    })
+    observer.observe(card)
+    return () => {
+      observer.disconnect()
+      bodyStyle.setProperty('padding-bottom', previousPadding, previousPriority)
+    }
+  }, [anchor])
+
+  const finishExit = useCallback(() => {
+    const callback = exitCallback.current
+    if (!callback) return
+    exitCallback.current = null
+    window.clearTimeout(exitTimer.current)
+    stopRef.current?.()
+    callback()
+  }, [])
+
+  const exit = useCallback((callback: () => void) => {
+    if (exitCallback.current) return
+    exitCallback.current = callback
+    cardDrag.current = null
+    setDragOffset(null)
+    setClosing(true)
+    if (window.matchMedia(reducedMotion).matches) finishExit()
+    // A card dismissed before its entrance may have no transition to finish.
+    else exitTimer.current = window.setTimeout(finishExit, 240)
+  }, [finishExit])
+
+  useEffect(() => () => window.clearTimeout(exitTimer.current), [])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      exit(onClose)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [exit, onClose])
+
+  useEffect(() => {
+    if (toast) setCenteringToast('done')
+    else if (status === 'live') setCenteringToast((previous) => previous === 'pending' ? 'visible' : previous)
+  }, [status, toast])
+
+  useEffect(() => {
+    if (interactive) shutterRef.current?.focus({ preventScroll: true })
+    else setMenuOpen(false)
+  }, [interactive])
+
+  useEffect(() => {
+    if (preview && !closing) reviewRef.current?.focus({ preventScroll: true })
+  }, [preview, closing])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function closeOutside(event: Event) {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside, true)
+    return () => document.removeEventListener('pointerdown', closeOutside, true)
+  }, [menuOpen])
+
+  function startCardDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!entered || closing || event.button !== 0 || cardDrag.current) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    cardDrag.current = { id: event.pointerId, startY: event.clientY, lastY: event.clientY, lastTime: event.timeStamp, velocity: 0 }
+    setDragOffset(0)
+  }
+
+  function moveCardDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = cardDrag.current
+    if (!drag || drag.id !== event.pointerId) return
+    const elapsed = event.timeStamp - drag.lastTime
+    if (elapsed > 0 && event.clientY !== drag.lastY) {
+      drag.velocity = (event.clientY - drag.lastY) / elapsed
+      drag.lastTime = event.timeStamp
+      drag.lastY = event.clientY
+    }
+    setDragOffset(Math.max(0, event.clientY - drag.startY))
+  }
+
+  function endCardDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = cardDrag.current
+    if (!drag || drag.id !== event.pointerId) return
+    cardDrag.current = null
+    setDragOffset(null)
+    if (event.type !== 'pointerup') return
+    const distance = event.clientY - drag.startY
+    const elapsed = event.timeStamp - drag.lastTime
+    const velocity = elapsed > 0 && event.clientY !== drag.lastY
+      ? (event.clientY - drag.lastY) / elapsed
+      : elapsed < 100 ? drag.velocity : 0
+    if (distance > 110 || (distance > 24 && velocity > 0.65)) exit(onClose)
+  }
 
   useEffect(() => {
     const gesture = pinch.current
     return () => {
-      window.clearTimeout(zoomNoticeTimer.current)
       window.cancelAnimationFrame(gesture.frame)
       gesture.frame = 0
       gesture.start = null
@@ -506,25 +636,8 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
     }
   }, [interactive])
 
-  useEffect(() => {
-    if (!interactive) setZoomVisible(false)
-  }, [interactive])
-
-  function exit(callback: () => void) {
-    stopRef.current?.()
-    dialogRef.current?.close()
-    callback()
-  }
-
-  function showZoomNotice() {
-    setZoomVisible(true)
-    window.clearTimeout(zoomNoticeTimer.current)
-    zoomNoticeTimer.current = window.setTimeout(() => setZoomVisible(false), 900)
-  }
-
   function setZoom(zoom: number) {
     changeControls.current?.({ zoom })
-    showZoomNotice()
   }
 
   function pointerDistance() {
@@ -544,7 +657,6 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
       gesture.start = { distance, zoom: controls.zoom }
       gesture.target = controls.zoom
       gesture.value = controls.zoom
-      showZoomNotice()
     }
   }
 
@@ -618,149 +730,167 @@ export function CameraCapture({ title = 'Camera', subtitle, onPhoto, onClose, on
 
   function acceptPhoto() {
     if (!preview) return
-    setAccepted((previous) => ({ file: preview, count: (previous?.count ?? 0) + 1 }))
+    setAcceptedCount((count) => count + 1)
     setPreview(null)
     onPhoto(preview)
+    if (closeOnUse) exit(onClose)
   }
 
   const showError = status === 'error' && !preview
   const torch = interactive ? controls?.torch : undefined
+  const notice = toast || (centeringToast === 'visible' ? 'Put the part in the middle' : '')
+  const done = `${doneLabel} · ${acceptedCount}`
+  const offscreen = `translateY(calc(100% + ${cardBottom}))`
 
-  return (
-    <dialog ref={dialogRef} aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault()
-        exit(onClose)
+  const card = (
+    <div ref={cardRef} role="dialog" aria-label={title || 'Camera'} inert={closing}
+      className={`fixed inset-x-2 z-[60] mx-auto aspect-[4/3] overflow-hidden rounded-[36px] bg-black text-ink shadow-2xl ${dragOffset === null ? 'transition-transform ease-out motion-reduce:transition-none' : ''}`}
+      style={{
+        bottom: cardBottom,
+        width: 'min(calc(100vw - 16px), 560px, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px) * 4 / 3))',
+        transform: closing || !entered ? offscreen : `translateY(${dragOffset ?? 0}px)`,
+        transitionDuration: closing ? '200ms' : '280ms',
       }}
-      className="fixed inset-0 z-[60] m-0 h-dvh max-h-none w-full max-w-none overflow-hidden bg-black text-ink"
+      onTransitionEnd={(event) => {
+        if (closing && event.target === event.currentTarget && event.propertyName === 'transform') finishExit()
+      }}
     >
-      <style>{cameraLayout}</style>
-      <video ref={backgroundRef} autoPlay playsInline muted aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 size-full scale-105 object-cover blur-xl brightness-50 ${status === 'live' ? '' : 'invisible'}`} />
-      <div className="camera-layout relative h-full" data-error={showError}>
-        <header className="camera-header pt-safe z-10 bg-linear-to-b from-black/70 to-transparent pb-2">
-          <div className="mx-auto grid w-full max-w-[900px] grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 px-3">
-            <button autoFocus type="button" aria-label="Close" onClick={() => exit(onClose)} className={roundButton}>
-              <IconX />
-            </button>
-            <div className="min-w-0 text-center">
-              <h2 className="truncate text-[17px] leading-tight font-bold">{title}</h2>
-              {subtitle && <p className="truncate text-[13px] text-white/70">{subtitle}</p>}
-            </div>
-            {torch !== undefined && (
-              <button type="button" aria-label="Torch" aria-pressed={torch}
-                className={`${roundButton} ${torch ? 'text-sun-soft' : ''}`}
-                onClick={() => changeControls.current?.({ torch: !torch })}>
-                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill={torch ? 'currentColor' : 'none'}
-                  stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-                  <path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" />
-                </svg>
-              </button>
-            )}
+      <style>{cameraToastStyle}</style>
+      <div className="absolute inset-0 touch-none overflow-hidden"
+        onPointerDown={startPinch} onPointerMove={movePinch} onPointerUp={endPinch}
+        onPointerCancel={endPinch} onLostPointerCapture={endPinch}>
+        <video ref={videoRef} autoPlay playsInline muted aria-hidden="true"
+          className="pointer-events-none absolute inset-0 size-full origin-center object-cover"
+          style={{ transform: `scale(${digitalZoom})` }} />
+        {preview ? (
+          <PhotoImage file={preview} className="absolute inset-0 size-full bg-white object-cover" alt="Photo preview" />
+        ) : status === 'live' ? (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0"
+            style={{ background: 'radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, .28) 100%)' }}>
+            <IconPlus size={14} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-white/55" />
           </div>
-        </header>
+        ) : (
+          <div className="absolute inset-0 grid place-items-center bg-black">
+            {!showError && <p role="status" className="text-sm text-white/70">Starting camera…</p>}
+          </div>
+        )}
+        {flashing && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/85" />}
+      </div>
 
-        <div className="camera-view grid min-h-0 min-w-0 place-items-center [container-type:size]">
-          <div hidden={showError} className="camera-frame relative aspect-[4/3]">
-            <div className="absolute inset-0 touch-none overflow-hidden bg-black shadow-[0_0_0_200vmax_rgba(0,0,0,.55)]"
-              onPointerDown={startPinch} onPointerMove={movePinch} onPointerUp={endPinch}
-              onPointerCancel={endPinch} onLostPointerCapture={endPinch}>
-              <video ref={videoRef} autoPlay playsInline muted aria-hidden="true"
-                className="pointer-events-none absolute inset-0 size-full origin-center object-cover"
-                style={{ transform: `scale(${digitalZoom})` }} />
-              {preview ? (
-                <PhotoImage file={preview} className="absolute inset-0 size-full bg-white object-cover" alt="Photo preview" />
-              ) : status === 'live' ? (
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-                  <div className="absolute inset-[15%_19%] rounded-[50%] border border-dashed border-white/35" />
-                  <span className={`${bracket} top-2 left-2 border-t-[3px] border-l-[3px]`} />
-                  <span className={`${bracket} top-2 right-2 border-t-[3px] border-r-[3px]`} />
-                  <span className={`${bracket} right-2 bottom-2 border-r-[3px] border-b-[3px]`} />
-                  <span className={`${bracket} bottom-2 left-2 border-b-[3px] border-l-[3px]`} />
-                  <IconPlus size={12} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-white/65" />
-                </div>
-              ) : (
-                <p role="status" className="absolute inset-0 grid place-items-center bg-neutral-950 text-center text-mute">Starting camera…</p>
-              )}
-              <div className="camera-notices pointer-events-none absolute inset-x-2 top-3 flex flex-col items-center gap-1">
-                <div role="status">
-                  {toast && <p key={toast} className="camera-toast rounded-full bg-black/70 px-3 py-1.5 text-center text-sm text-white">{toast}</p>}
-                </div>
-                {interactive && zoomVisible && controls && (
-                  <output aria-hidden="true" className="rounded-full bg-black/60 px-3 py-1 text-sm font-bold text-sun-soft backdrop-blur">
-                    {zoomText(controls.zoom)}
-                  </output>
-                )}
-              </div>
-              {flashing && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/85" />}
-            </div>
-            {interactive && (
-              <p role={captureError ? 'alert' : undefined}
-                className={`absolute inset-x-0 top-full mt-1.5 text-center text-sm transition-opacity duration-500 motion-reduce:transition-none ${captureError ? 'text-rose' : hintVisible ? 'text-white/80' : 'opacity-0'}`}>
-                {captureError ? 'Could not take the photo. Try again.' : 'Fill the frame with the part · plain background'}
-              </p>
-            )}
+      <div aria-hidden="true" className="absolute inset-x-0 top-0 z-10 flex h-9 cursor-grab touch-none justify-center pt-2 active:cursor-grabbing"
+        onPointerDown={startCardDrag} onPointerMove={moveCardDrag} onPointerUp={endCardDrag}
+        onPointerCancel={endCardDrag} onLostPointerCapture={endCardDrag}>
+        <span className="h-[5px] w-10 rounded-full bg-white/70" />
+      </div>
+      <button type="button" aria-label="Close camera" onClick={() => exit(onClose)}
+        className={`absolute top-3 left-3 z-20 ${roundButton}`}>
+        <IconX />
+      </button>
+      <div className="pointer-events-none absolute inset-x-16 top-[21px] z-10 flex flex-col items-center gap-1.5">
+        {title && (
+          <div className="flex max-w-full items-baseline gap-1.5 rounded-full bg-black/45 px-3 py-1 leading-tight backdrop-blur">
+            <h2 className="min-w-0 truncate text-sm font-bold">{title}</h2>
+            {subtitle && <p className="max-w-[60%] shrink-0 truncate text-[13px] text-white/70">· {subtitle}</p>}
           </div>
-          {showError && (
-            <div className="camera-error mx-4 flex max-w-sm flex-col gap-3 text-center">
-              <ErrorBox>The camera could not start. Allow camera access for this site, or use the phone's camera.</ErrorBox>
-              <Button variant="azure" aria-label="Use the phone's camera" onClick={() => exit(onFallback)}>Use the phone's camera</Button>
-              <Button variant="ghost" aria-label="Close" onClick={() => exit(onClose)}>Close</Button>
+        )}
+        <div role="status" className="max-w-full">
+          {notice && (
+            <p key={toast ? `toast:${toast}` : 'centering'} className="camera-toast rounded-full bg-black/60 px-3 py-1 text-center text-[13px] leading-tight text-white backdrop-blur"
+              onAnimationEnd={toast ? undefined : () => setCenteringToast('done')}>
+              {notice}
+            </p>
+          )}
+        </div>
+      </div>
+      {interactive && (
+        <div ref={menuRef} className="absolute top-3 right-3 z-20">
+          <button type="button" aria-label="Camera options" aria-expanded={menuOpen}
+            className={roundButton} onClick={() => setMenuOpen((open) => !open)}>
+            <IconMore />
+          </button>
+          {menuOpen && (
+            <div className="absolute top-full right-0 mt-1.5 w-max max-w-[calc(100vw-40px)] rounded-2xl bg-black/70 p-1 text-white backdrop-blur">
+              {torch !== undefined && (
+                <button type="button" aria-label={torch ? 'Light off' : 'Light on'}
+                  className="block min-h-11 w-full cursor-pointer rounded-xl px-3 text-left text-sm hover:bg-white/10"
+                  onClick={() => {
+                    changeControls.current?.({ torch: !torch })
+                    setMenuOpen(false)
+                  }}>
+                  {torch ? 'Light off' : 'Light on'}
+                </button>
+              )}
+              <button type="button" aria-label="Use the phone's camera"
+                className="block min-h-11 w-full cursor-pointer rounded-xl px-3 text-left text-sm hover:bg-white/10"
+                onClick={() => exit(onFallback)}>
+                Use the phone's camera
+              </button>
             </div>
           )}
         </div>
+      )}
 
-        {!showError && (
-          <footer className="camera-footer pb-safe z-10 bg-black/70">
-            {interactive && controls && <ZoomPicker controls={controls} onZoom={setZoom} />}
-            {preview ? (
-              <div className="camera-review mx-auto grid w-full max-w-sm grid-cols-2 items-center gap-3 px-3">
-                <button type="button" aria-label="Retake photo" className={`${reviewButton} bg-white/15`}
-                  onClick={() => setPreview(null)}>Retake</button>
-                <button type="button" aria-label="Use photo" className={`${reviewButton} bg-jade`}
-                  onClick={acceptPhoto}>Use photo</button>
-              </div>
-            ) : (
-              <div className="camera-shutter-row mx-auto grid w-full max-w-[900px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-4">
-                <div className="camera-thumbnail justify-self-start">
-                  {accepted && (
-                    <div className="relative">
-                      <PhotoImage file={accepted.file} className="aspect-[4/3] w-[52px] rounded-xl bg-white object-cover ring-2 ring-white" alt="Last accepted photo" />
-                      <span aria-label={`${accepted.count} photos accepted`} className="absolute -top-2 -right-2 grid h-5 min-w-5 place-items-center rounded-full bg-azure px-1 text-xs font-bold">
-                        {accepted.count}
-                      </span>
-                    </div>
-                  )}
-                </div>
-                <button type="button" aria-label="Take photo" disabled={status !== 'live' || capturing} onClick={() => void capture()}
-                  className="camera-shutter group grid size-[76px] cursor-pointer place-items-center rounded-full border-4 border-white disabled:cursor-not-allowed disabled:opacity-50">
-                  <span className="size-[60px] rounded-full bg-white transition-transform group-active:scale-90 motion-reduce:transition-none" />
-                </button>
-                <div className="camera-action min-w-0 justify-self-end">
-                  {action ? (
-                    <button type="button" aria-label={action.label} className={`max-w-full ${actionButton}`} onClick={action.onClick}>{action.label}</button>
-                  ) : accepted && (
-                    <button type="button" aria-label={doneLabel} className={`max-w-full ${actionButton}`} onClick={() => exit(onClose)}>{doneLabel}</button>
-                  )}
-                </div>
-              </div>
+      {showError && (
+        <div className="absolute inset-x-4 top-[62px] bottom-3 flex flex-col items-center justify-center gap-3 text-center">
+          <p role="alert" className="max-w-xs text-sm text-white/70">The camera could not start. Allow camera access for this site.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button variant="ghost" aria-label="Use the phone's camera" className={`${reviewButton} bg-white! text-black!`}
+              onClick={() => exit(onFallback)}>Use the phone's camera</Button>
+            <Button variant="ghost" aria-label="Close" className={`${reviewButton} bg-black/50! backdrop-blur`}
+              onClick={() => exit(onClose)}>Close</Button>
+          </div>
+        </div>
+      )}
+      {preview ? (
+        <div ref={reviewRef} role="group" aria-label="Review photo" tabIndex={-1}
+          className="absolute inset-x-3 bottom-3.5 flex justify-center gap-2 focus:outline-none">
+          <Button variant="ghost" aria-label="Retake photo" className={`${reviewButton} bg-black/50! font-normal! backdrop-blur`}
+            onClick={() => setPreview(null)}>Retake</Button>
+          <Button variant="ghost" aria-label="Use photo" className={`${reviewButton} bg-white! text-black!`}
+            onClick={acceptPhoto}>Use photo</Button>
+        </div>
+      ) : interactive && (
+        <>
+          {captureError && (
+            <div className="pointer-events-none absolute inset-x-3 bottom-[102px] flex justify-center">
+              <p role="alert" className="rounded-full bg-black/60 px-3 py-1 text-center text-[13px] text-rose backdrop-blur">
+                Could not take the photo. Try again.
+              </p>
+            </div>
+          )}
+          <div className="absolute inset-x-3 bottom-3.5 grid grid-cols-[minmax(0,1fr)_80px_minmax(0,1fr)] items-center gap-2">
+            {controls && <ZoomPicker controls={controls} onZoom={setZoom} />}
+            <button ref={shutterRef} type="button" aria-label="Take photo" disabled={capturing} onClick={() => void capture()}
+              className="group col-start-2 row-start-1 grid size-20 cursor-pointer place-items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50">
+              <span className="grid size-full place-items-center rounded-full border-2 border-white/40 transition-transform group-active:scale-[.92] motion-reduce:transition-none">
+                <span className="size-[68px] rounded-full bg-white" />
+              </span>
+            </button>
+            {(action || acceptedCount > 0) && (
+              <button type="button" aria-label={action?.label ?? done} onClick={action?.onClick ?? (() => exit(onClose))}
+                className={`${pillButton} col-start-3 row-start-1 max-w-full justify-self-start`}>
+                <span className="block h-9 max-w-full truncate rounded-full bg-black/45 px-4 text-sm leading-9 font-bold text-white backdrop-blur">
+                  {action?.label ?? done}
+                </span>
+              </button>
             )}
-          </footer>
-        )}
-      </div>
-    </dialog>
+          </div>
+        </>
+      )}
+    </div>
+  )
+
+  return createPortal(
+    <>
+      {/* Give an anchor at the end of the page room to clear the home indicator inset. */}
+      {anchor && <div aria-hidden="true" style={{ height: `calc(${cardBottom} - 8px)` }} />}
+      {card}
+    </>,
+    document.body,
   )
 }
 
-const cameraLayout = `
-  .camera-layout {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-  }
-  .camera-frame { width: min(100%, 900px, calc(max(0px, 100cqh - 56px) * 4 / 3)); }
-  .camera-footer { display: grid; grid-template-rows: 44px 76px; }
-  .camera-shutter-row, .camera-review { grid-row: 2; }
+const cameraToastStyle = `
   .camera-toast { animation: camera-toast 1.6s both; }
   @keyframes camera-toast {
     0% { opacity: 0; }
@@ -769,45 +899,5 @@ const cameraLayout = `
   }
   @media (prefers-reduced-motion: reduce) {
     .camera-toast { animation-timing-function: steps(1, jump-end); }
-  }
-  @media (orientation: landscape) and (max-height: 520px) {
-    .camera-layout {
-      grid-template-columns: minmax(0, 1fr) clamp(112px, 19vw, 152px);
-      grid-template-rows: minmax(0, 1fr);
-    }
-    .camera-layout[data-error="true"] { grid-template-columns: minmax(0, 1fr); }
-    .camera-header {
-      grid-area: 1 / 1;
-      align-self: start;
-      padding-top: max(6px, env(safe-area-inset-top));
-    }
-    .camera-view { grid-area: 1 / 1; }
-    .camera-frame {
-      width: min(100%, 900px, calc(max(0px, 100cqh - 36px) * 4 / 3));
-      transform: translateY(-10px);
-    }
-    .camera-notices { top: 48px; }
-    .camera-error { margin-top: 50px; }
-    .camera-footer {
-      grid-area: 1 / 2;
-      grid-template-rows: minmax(44px, 1fr) 76px 44px minmax(44px, 1fr);
-      justify-items: center;
-      padding-top: max(6px, env(safe-area-inset-top));
-    }
-    .camera-shutter-row { display: contents; }
-    .camera-thumbnail { grid-area: 1 / 1; align-self: start; justify-self: center; margin-top: 12px; }
-    .camera-shutter { grid-area: 2 / 1; }
-    .camera-zoom { grid-area: 3 / 1; }
-    .camera-action { grid-area: 4 / 1; align-self: end; justify-self: center; max-width: calc(100% - 12px); }
-    .camera-review { grid-area: 1 / 1 / -1; grid-template-columns: 1fr; align-content: center; }
-    .camera-zoom-level[aria-pressed="false"] { display: none; }
-    .camera-zoom-slider {
-      top: 50%;
-      bottom: auto;
-      left: auto;
-      right: calc(100% + 8px);
-      width: min(260px, calc(100vw - 170px));
-      translate: 0 -50%;
-    }
   }
 `

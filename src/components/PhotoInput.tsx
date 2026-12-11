@@ -25,6 +25,7 @@ function useIsTouch() {
  * Hands the finished files to onFiles in one go; the caller shrinks and uploads them.
  */
 export function PhotoInput({ onFiles, compact = false, title }: { onFiles: (files: File[]) => void; compact?: boolean; title?: string }) {
+  const rootRef = useRef<HTMLDivElement>(null)
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -50,6 +51,7 @@ export function PhotoInput({ onFiles, compact = false, title }: { onFiles: (file
   }
 
   function openCamera() {
+    if (camera) return
     if (cameraSupported()) {
       shot.current = []
       setCamera(true)
@@ -64,6 +66,7 @@ export function PhotoInput({ onFiles, compact = false, title }: { onFiles: (file
 
   return (
     <div
+      ref={rootRef}
       onDragOver={(e) => {
         e.preventDefault()
         setOver(true)
@@ -119,6 +122,8 @@ export function PhotoInput({ onFiles, compact = false, title }: { onFiles: (file
       />
       {camera && (
         <CameraCapture
+          closeOnUse
+          anchor={rootRef.current}
           title={title ?? 'Take photo'}
           onPhoto={(f) => shot.current.push(f)}
           onClose={closeCamera}

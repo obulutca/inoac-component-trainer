@@ -73,6 +73,9 @@ function App() {
     <div className="flex flex-col gap-4">
       <button type="button" onClick={() => setRound(true)}>Start round</button>
       {round && <PhotoRound items={[fake('a', 'Clip 18 mm gray', '00123'), fake('b', 'Stud M6 x 20', 'ST-6'), fake('c', 'Push nut M6', '')]} onClose={() => setRound(false)} />}
+      <h1 className="text-[28px] font-extrabold">W-clip 18 mm gray</h1>
+      <div className="rounded-2xl bg-panel p-4 text-mute">Part number 00123 · Clip · used on 100A, 200B</div>
+      <div className="aspect-[4/3] w-full rounded-2xl bg-white" />
       <PhotoInput title="W-clip 18 mm gray" onFiles={(f) => setFiles((x) => [...x, ...f])} />
       <div id="out" className="grid grid-cols-2 gap-2">
         {files.map((f, i) => (
