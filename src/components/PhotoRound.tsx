@@ -19,6 +19,7 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
   const [failed, setFailed] = useState<string[]>([])
   const chain = useRef<Promise<void>>(Promise.resolve())
   const [noCamera, setNoCamera] = useState(false)
+  const [toast, setToast] = useState('')
   const supported = cameraSupported()
   const item = items[index]
 
@@ -38,9 +39,11 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
     })
   }
 
-  function next() {
-    if (index + 1 < items.length) setIndex(index + 1)
-    else setCamera(false)
+  function next(done: string) {
+    if (index + 1 < items.length) {
+      setToast(`${done} · Next: ${displayName(items[index + 1])}`)
+      setIndex(index + 1)
+    } else setCamera(false)
   }
 
   useEffect(() => {
@@ -57,9 +60,10 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
           subtitle={`${index + 1} of ${items.length}${codeHint(item) ? ` · ${codeHint(item)}` : ''}`}
           onPhoto={(file) => {
             save(item, file)
-            next()
+            next('✓ Saved')
           }}
-          action={{ label: 'Skip', onClick: next }}
+          action={{ label: 'Skip', onClick: () => next('Skipped') }}
+          toast={toast}
           onClose={() => setCamera(false)}
           onFallback={() => {
             setNoCamera(true)
