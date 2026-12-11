@@ -429,7 +429,10 @@ function DoneBox({ result, verified, isAdmin, items, onClose }: { result: Import
     [result.new_fields, 'new column', 'new columns'],
     [result.new_options, 'new choice', 'new choices'],
   ]
-  const noPhoto = items.filter((i) => !i.is_sample && i.photos.length === 0).length
+  const s = useStructure()
+  const noPhoto = s.types
+    .map((t) => ({ t, n: items.filter((i) => i.type_id === t.id && !i.is_sample && i.photos.length === 0).length }))
+    .filter((x) => x.n > 0)
   return (
     <div role="status" className="flex flex-col gap-2 rounded-3xl bg-[#0b7a4c] p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -460,7 +463,16 @@ function DoneBox({ result, verified, isAdmin, items, onClose }: { result: Import
           )}
         </p>
       )}
-      {noPhoto > 0 && <p className="font-medium">Next: photos. {noPhoto} {noPhoto === 1 ? 'record has' : 'records have'} no photo yet.</p>}
+      {noPhoto.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 font-medium">
+          <span>Next: photos.</span>
+          {noPhoto.map(({ t, n }) => (
+            <Link key={t.id} to={`/t/${t.key}`} className="rounded-full bg-black/25 px-3 py-1.5 font-extrabold hover:bg-black/40">
+              {n} {n === 1 ? t.label.toLowerCase() : t.label_plural.toLowerCase()} without a photo ›
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

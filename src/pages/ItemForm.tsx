@@ -265,7 +265,7 @@ export function ItemForm() {
 
       <section className="flex flex-col gap-3">
         <div className="text-sm font-bold">Photos</div>
-        <PhotoInput onFiles={(f) => void addFiles(f)} />
+        <PhotoInput onFiles={(f) => void addFiles(f)} title={name.trim() || undefined} />
         {(pending.length > 0 || (existing?.photos.length ?? 0) > 0 || preparing) && (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {existing?.photos.map((p) => (

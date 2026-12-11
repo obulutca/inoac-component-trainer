@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
-import { IconPlus, IconSearch } from '../components/icons'
+import { IconCamera, IconPlus, IconSearch } from '../components/icons'
+import { PhotoRound } from '../components/PhotoRound'
 import { Thumb } from '../components/Thumb'
 import { Button, Chip, ErrorBox, Loading, PageHeader, SamplePill, StatusPill, TextInput } from '../components/ui'
 import { useAuth } from '../lib/auth'
@@ -24,6 +25,9 @@ export function ItemList() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'all' | Status>('all')
   const [kind, setKind] = useState<string | null>(null)
+  const [noPhoto, setNoPhoto] = useState(false)
+  const [round, setRound] = useState<Item[] | null>(null)
+  const [reload, setReload] = useState(0)
 
   const typeId = type?.id
   const childRelId = childRel?.id
@@ -33,25 +37,33 @@ export function ItemList() {
     setError(null)
     setKind(null)
     setQ('')
+    setNoPhoto(false)
     listItems(typeId).then(setItems, (e) => setError(errorText(e)))
     if (childRelId) childCounts(childRelId).then(setCounts, () => setCounts({}))
     else setCounts({})
   }, [typeId, childRelId])
+
+  useEffect(() => {
+    if (typeId && reload) listItems(typeId).then(setItems, (e) => setError(errorText(e)))
+  }, [typeId, reload])
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return (items ?? []).filter((i) => {
       if (status !== 'all' && i.status !== status) return false
       if (kind && choiceField && i.data[choiceField.key] !== kind) return false
+      if (noPhoto && i.photos.length > 0) return false
       if (needle && !`${i.code ?? ''} ${i.name ?? ''}`.toLowerCase().includes(needle)) return false
       return true
     })
-  }, [items, q, status, kind, choiceField])
+  }, [items, q, status, kind, noPhoto, choiceField])
 
   if (!s.loading && !type) return <Navigate to="/" replace />
   if (!type) return <Loading />
 
   const needsCheck = (items ?? []).filter((i) => i.status === 'needs_check').length
+  const missing = (items ?? []).filter((i) => !i.is_sample && i.photos.length === 0).length
+  const roundItems = shown.filter((i) => !i.is_sample && i.photos.length === 0)
 
   return (
     <div>
@@ -82,6 +94,11 @@ export function ItemList() {
           <Chip selected={status === 'all'} onClick={() => setStatus('all')}>All</Chip>
           <Chip selected={status === 'needs_check'} onClick={() => setStatus('needs_check')}>Needs check</Chip>
           <Chip selected={status === 'verified'} onClick={() => setStatus('verified')}>Verified</Chip>
+          {missing > 0 && (
+            <Chip selected={noPhoto} onClick={() => setNoPhoto(!noPhoto)}>
+              No photo ({missing})
+            </Chip>
+          )}
           {choiceField && <span className="mx-1 w-px shrink-0 self-stretch bg-line" />}
           {choiceField?.options.map((o) => (
             <Chip key={o} selected={kind === o} onClick={() => setKind(kind === o ? null : o)}>
@@ -90,6 +107,29 @@ export function ItemList() {
           ))}
         </div>
       </div>
+
+      {canEdit && roundItems.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-panel p-3">
+          <div className="min-w-0 flex-1">
+            <div className="font-extrabold">
+              {roundItems.length} {roundItems.length === 1 ? type.label.toLowerCase() : type.label_plural.toLowerCase()} without a photo
+            </div>
+            <div className="text-sm text-mute">The camera goes through them one by one. Take a photo or skip.</div>
+          </div>
+          <Button variant="azure" className="h-12" onClick={() => setRound(roundItems)}>
+            <IconCamera /> Take photos
+          </Button>
+        </div>
+      )}
+      {round && (
+        <PhotoRound
+          items={round}
+          onClose={() => {
+            setRound(null)
+            setReload((n) => n + 1)
+          }}
+        />
+      )}
 
       {error && <ErrorBox>{error}</ErrorBox>}
       {!items && !error && <Loading />}

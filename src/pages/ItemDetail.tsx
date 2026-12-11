@@ -218,7 +218,7 @@ export function ItemDetail() {
           )}
           {canEdit && (
             <div className="flex flex-col gap-2">
-              <PhotoInput onFiles={addPhotos} compact />
+              <PhotoInput onFiles={addPhotos} compact title={displayName(current)} />
               {photo && !photo.path.startsWith('sample:') && (
                 <Button variant="ghost" className="self-start text-mute" onClick={() => setConfirm('photo')}>
                   <IconTrash size={18} /> Delete this photo

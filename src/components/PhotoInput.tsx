@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { CameraCapture, cameraSupported } from './CameraCapture'
 import { IconCamera, IconImage } from './icons'
+import { PhotoCropper } from './PhotoCropper'
 
 const touchQuery = typeof window !== 'undefined' ? window.matchMedia?.('(pointer: coarse)') : undefined
 
@@ -18,17 +20,46 @@ function useIsTouch() {
 
 /**
  * Camera + gallery buttons on phones, a drop zone and file picker on PCs.
- * Hands raw files to onFiles; the caller shrinks and uploads them.
+ * "Take photo" opens the app's own camera (always 4:3, upright, with a centring guide). Photos from the
+ * gallery, the PC or the phone's own camera go through the 4:3 cropper first.
+ * Hands the finished files to onFiles in one go; the caller shrinks and uploads them.
  */
-export function PhotoInput({ onFiles, compact = false }: { onFiles: (files: File[]) => void; compact?: boolean }) {
+export function PhotoInput({ onFiles, compact = false, title }: { onFiles: (files: File[]) => void; compact?: boolean; title?: string }) {
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
+  const [camera, setCamera] = useState(false)
+  const [queue, setQueue] = useState<{ files: File[]; done: File[] } | null>(null)
+  const shot = useRef<File[]>([])
   const isTouch = useIsTouch()
 
   function take(list: FileList | null) {
     const files = Array.from(list ?? []).filter((f) => f.type.startsWith('image/') || f.type === '')
-    if (files.length) onFiles(files)
+    if (files.length) setQueue({ files, done: [] })
+  }
+
+  function next(result: File | null) {
+    if (!queue) return
+    const done = result ? [...queue.done, result] : queue.done
+    const files = queue.files.slice(1)
+    if (files.length) setQueue({ files, done })
+    else {
+      setQueue(null)
+      if (done.length) onFiles(done)
+    }
+  }
+
+  function openCamera() {
+    if (cameraSupported()) {
+      shot.current = []
+      setCamera(true)
+    } else cameraRef.current?.click()
+  }
+
+  function closeCamera() {
+    setCamera(false)
+    if (shot.current.length) onFiles(shot.current)
+    shot.current = []
   }
 
   return (
@@ -50,7 +81,7 @@ export function PhotoInput({ onFiles, compact = false }: { onFiles: (files: File
       {isTouch && (
         <button
           type="button"
-          onClick={() => cameraRef.current?.click()}
+          onClick={openCamera}
           className="flex h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-azure px-4 font-bold"
         >
           <IconCamera /> Take photo
@@ -86,6 +117,30 @@ export function PhotoInput({ onFiles, compact = false }: { onFiles: (files: File
           e.target.value = ''
         }}
       />
+      {camera && (
+        <CameraCapture
+          title={title ?? 'Take photo'}
+          onPhoto={(f) => shot.current.push(f)}
+          onClose={closeCamera}
+          onFallback={() => {
+            closeCamera()
+            cameraRef.current?.click()
+          }}
+        />
+      )}
+      {queue && (
+        <PhotoCropper
+          key={`${queue.done.length}-${queue.files.length}`}
+          file={queue.files[0]}
+          title={queue.files.length + queue.done.length > 1 ? `Photo ${queue.done.length + 1} of ${queue.files.length + queue.done.length}` : 'Fit the photo'}
+          onDone={(f) => next(f)}
+          onSkip={() => next(queue.files[0])}
+          onCancel={() => {
+            setQueue(null)
+            if (queue.done.length) onFiles(queue.done)
+          }}
+        />
+      )}
     </div>
   )
 }
