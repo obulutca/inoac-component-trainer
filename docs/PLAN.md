@@ -27,6 +27,10 @@ Telefonda ve PC'de aynı link çalışır.
 | K-15 | Logo: INOAC Exterior Systems logosu (Osman ekledi), olduğu gibi beyaz bir plaka üzerinde; uygulama simgesi de bu logodan. E-posta onayı kapalı, yeni hesapları admin onaylıyor. |
 | K-16 | Antrenmanda **puan gösterilmez** (Osman: "gerek yok"). Sadece doğru/yanlış, seri ve sonda "10'da 8 doğru" + yıldız. |
 | K-17 | Excel yükleme için dış paket kullanılmaz (tedarik zinciri riski); .xlsx tarayıcının kendi araçlarıyla okunur. |
+| K-18 | Her kayıtta **ad zorunlu ve aynı türde tek**; kod / parça numarası isteğe bağlı. Ekranlar adı büyük, kodu küçük gösterir. Müşteri → program bağlantısı var. (2026-12-10) |
+| K-19 | Veri girişi Excel ile: uygulama kendi yapısından bir .xlsx üretir (Start here, her tür için bir sayfa, "Components per program"; açılır listeler, Check sütunu, ilk sayfada durum). Yüklerken önizleme; sorunlu satırlar atlanır, boş hücre hiçbir şeyi silmez, satır silmek kayıt silmez. Yeni sütun / yeni seçenek Excel'den eklenebilir (sadece admin). Fotoğraflar Excel'de değil, içe aktardıktan sonra uygulamada. (2026-12-10) |
+| K-20 | Uygulamanın kendi kamerası: her fotoğraf 4:3 ve dik, ortada kılavuz. Galeri/PC fotoğrafları 4:3 kırpma ekranından geçer. Listelerde "Take photos" turu fotoğrafı eksik kayıtları sırayla gezer. (2026-12-10) |
+| K-21 | Codex (Osman'ın ChatGPT Plus'ı) yardımcı olarak kullanılır: `tools\codex-gorev.ps1`, kurallar `AGENTS.md`. Claude karar verir ve kontrol eder; Codex'e sadece kod gider, şirket verisi gitmez. (2026-12-10) |
 
 ## Fazlar
 | Faz | İçerik | Durum / hedef |
