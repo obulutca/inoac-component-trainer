@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { IconCheck, IconDownload, IconEdit, IconTrash, IconTwins, IconX } from '../components/icons'
+import { IconCheck, IconDownload, IconEdit, IconExam, IconTrash, IconTwins, IconX } from '../components/icons'
 import { Thumb } from '../components/Thumb'
 import { Button, Chip, Confirm, ErrorBox, Field, Loading, Modal, PageHeader, TextInput } from '../components/ui'
 import { addSimilar, errorText, loadAllForQuiz } from '../lib/data'
@@ -660,7 +660,15 @@ function AttemptDialog({
           <Button variant="danger" disabled={busy} onClick={() => setConfirm(true)}>
             <IconTrash size={18} /> Delete result
           </Button>
-          <Button onClick={onClose}>Close</Button>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to={`/reports/result/${attempt.id}`}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-azure px-4 font-bold text-white hover:brightness-110"
+            >
+              <IconExam size={18} /> Open report
+            </Link>
+            <Button onClick={onClose}>Close</Button>
+          </div>
         </div>
       </div>
       {confirm && (

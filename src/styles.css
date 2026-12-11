@@ -120,3 +120,15 @@
 .pt-safe-head {
   padding-top: max(22px, calc(env(safe-area-inset-top) + 30px));
 }
+
+/* Printable result report: "Download PDF" opens the browser's print window. */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+@media print {
+  html, body, #root { background: #fff !important; }
+  .no-print { display: none !important; }
+  .report-paper { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .report-row { break-inside: avoid; }
+}

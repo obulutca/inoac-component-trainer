@@ -152,6 +152,25 @@ export async function loadReport(since: string | null): Promise<ReportData> {
   return { operators, attempts, answers }
 }
 
+/** One saved result with its operator and answers, for the printable report. */
+export async function loadAttempt(id: string): Promise<{ attempt: Attempt; operator: Operator | null; answers: AnswerRecord[] }> {
+  const { data, error } = await supabase.from('attempts').select(ATTEMPT_COLS).eq('id', id).maybeSingle()
+  if (error) throw error
+  if (!data) throw new Error('This result was not found. It may have been deleted.')
+  const { runner, ...attempt } = data as unknown as Attempt & { runner: { display_name: string | null } | null }
+  const [op, ans] = await Promise.all([
+    supabase.from('operators').select('id,name,badge,created_at').eq('id', attempt.operator_id).maybeSingle(),
+    supabase.from('attempt_answers').select(ANSWER_COLS).eq('attempt_id', id).order('seq'),
+  ])
+  if (op.error) throw op.error
+  if (ans.error) throw ans.error
+  return {
+    attempt: { ...attempt, run_by_name: runner?.display_name ?? null },
+    operator: (op.data as Operator | null) ?? null,
+    answers: (ans.data ?? []) as unknown as AnswerRecord[],
+  }
+}
+
 export async function deleteAttempt(id: string): Promise<void> {
   const { error } = await supabase.from('attempts').delete().eq('id', id)
   if (error) throw error

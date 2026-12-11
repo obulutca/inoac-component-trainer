@@ -79,6 +79,18 @@ export async function updateItem(id: string, patch: Partial<ItemInput>): Promise
   if (error) throw error
 }
 
+/** Only the records with these ids (for example the parts in one saved result). */
+export async function loadItems(ids: string[]): Promise<Item[]> {
+  const out: Item[] = []
+  const unique = [...new Set(ids)]
+  for (let i = 0; i < unique.length; i += 200) {
+    const { data, error } = await supabase.from('items').select(ITEM_COLS).in('id', unique.slice(i, i + 200))
+    if (error) throw error
+    out.push(...((data ?? []) as unknown as RawItem[]).map(toItem))
+  }
+  return out
+}
+
 export async function deleteItem(item: Item): Promise<void> {
   await removeStoredFiles(item.photos)
   const { error } = await supabase.from('items').delete().eq('id', item.id)

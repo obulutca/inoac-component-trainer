@@ -19,6 +19,8 @@ import {
 } from './icons'
 import { Logo } from './Logo'
 
+const LAST_TYPE = 'ct:last-type'
+
 function sideLink(active: boolean) {
   return `flex h-11 items-center gap-3 rounded-full px-4 font-medium transition ${
     active ? 'bg-white font-bold text-ground' : 'text-white hover:bg-panel2'
@@ -68,7 +70,16 @@ export function Layout({ children }: { children: ReactNode }) {
       window.removeEventListener(WAITING_CHANGED, refresh)
     }
   }, [isAdmin, location.pathname])
-  const tabTypes = structure.types.slice(0, 2)
+
+  // Phone: one "Records" tab for every record type; a strip on the list page switches between types,
+  // so a third (or tenth) type never needs a new tab.
+  const onRecords = location.pathname.startsWith('/t/')
+  const listKey = location.pathname.match(/^\/t\/([^/]+)$/)?.[1] ?? null
+  useEffect(() => {
+    if (listKey) sessionStorage.setItem(LAST_TYPE, listKey)
+  }, [listKey])
+  const lastKey = listKey ?? sessionStorage.getItem(LAST_TYPE)
+  const recordsType = structure.types.find((t) => t.key === lastKey) ?? structure.types[0]
 
   return (
     <div className="min-h-screen lg:flex">
@@ -154,22 +165,45 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="truncate font-extrabold">Component Trainer</div>
       </header>
 
+      {listKey && structure.types.length > 1 && (
+        <div className="sticky top-0 z-30 flex gap-1 overflow-x-auto border-b border-line bg-ground px-2 [scrollbar-width:none] lg:hidden">
+          {structure.types.map((t) => (
+            <NavLink
+              key={t.id}
+              to={`/t/${t.key}`}
+              replace
+              className={({ isActive }) =>
+                `flex min-h-12 shrink-0 items-center border-b-4 px-3 text-[15px] font-bold whitespace-nowrap ${
+                  isActive ? 'border-sun-soft text-white' : 'border-transparent text-mute'
+                }`
+              }
+            >
+              {t.label_plural}
+            </NavLink>
+          ))}
+        </div>
+      )}
+
       <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 px-4 pt-3 pb-28 sm:px-6 lg:px-9 lg:pt-8 lg:pb-12">{children}</main>
 
       {/* Phone: bottom tab bar */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 flex items-end justify-around border-t border-line bg-deep px-2 pt-2 lg:hidden">
-        {tabTypes.map((t, i) => (
+        {recordsType && (
           <NavLink
-            key={t.id}
-            to={`/t/${t.key}`}
-            className={({ isActive }) =>
-              `flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? 'text-sun-soft' : 'text-mute'}`
-            }
+            to={`/t/${recordsType.key}`}
+            className={`flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 text-xs font-bold ${onRecords ? 'text-sun-soft' : 'text-mute'}`}
           >
-            {i === 0 ? <IconLayers /> : <IconPart />}
-            {t.label_plural}
+            <IconLayers /> Records
           </NavLink>
-        ))}
+        )}
+        <NavLink
+          to="/practice"
+          className={({ isActive }) =>
+            `flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? 'text-sun-soft' : 'text-mute'}`
+          }
+        >
+          <IconPlay /> Practice
+        </NavLink>
         {canEdit && addType && (
           <button
             type="button"
@@ -180,14 +214,20 @@ export function Layout({ children }: { children: ReactNode }) {
             <IconPlus size={28} />
           </button>
         )}
-        <NavLink
-          to="/practice"
-          className={({ isActive }) =>
-            `flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? 'text-sun-soft' : 'text-mute'}`
-          }
-        >
-          <IconPlay /> Practice
-        </NavLink>
+        {isAdmin ? (
+          <NavLink to="/check" className={({ isActive }) => `relative flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? 'text-sun-soft' : 'text-mute'}`}>
+            <IconShieldCheck /> Check
+            {waiting > 0 && (
+              <span className="absolute -top-1 right-2 rounded-full bg-sun px-1.5 text-[11px] font-extrabold text-[#241a00]">{waiting}</span>
+            )}
+          </NavLink>
+        ) : (
+          canEdit && (
+            <NavLink to="/import" className={({ isActive }) => `flex min-h-12 min-w-16 flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? 'text-sun-soft' : 'text-mute'}`}>
+              <IconUpload /> Import
+            </NavLink>
+          )
+        )}
         <NavLink
           to="/more"
           className={({ isActive }) =>

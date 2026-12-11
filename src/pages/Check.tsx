@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { IconShieldCheck } from '../components/icons'
+import { IconShieldCheck, IconTrash } from '../components/icons'
 import { Thumb } from '../components/Thumb'
-import { Button, Chip, ErrorBox, Loading, PageHeader } from '../components/ui'
-import { errorText, loadAllForQuiz, verifyItems, WAITING_CHANGED } from '../lib/data'
+import { Button, Chip, Confirm, ErrorBox, Loading, PageHeader } from '../components/ui'
+import { deleteItem, errorText, loadAllForQuiz, verifyItems, WAITING_CHANGED } from '../lib/data'
 import { codeOf } from '../lib/quiz'
 import { useStructure } from '../lib/structure'
 import type { Item, Link as ItemLink } from '../lib/types'
@@ -18,6 +18,7 @@ export function Check() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [rejecting, setRejecting] = useState<string[] | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -52,6 +53,34 @@ export function Check() {
     } catch (e) {
       setError(errorText(e))
     } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reject(ids: string[]) {
+    if (!ids.length) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    const gone = new Set<string>()
+    try {
+      for (const id of ids) {
+        const item = byId.get(id)
+        if (!item) continue
+        await deleteItem(item)
+        gone.add(id)
+      }
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      if (gone.size) {
+        setItems((list) => list?.filter((i) => !gone.has(i.id)) ?? null)
+        setLinks((list) => list.filter((l) => !gone.has(l.parent_id) && !gone.has(l.child_id)))
+        setSelected((sel) => new Set([...sel].filter((id) => !gone.has(id))))
+        window.dispatchEvent(new Event(WAITING_CHANGED))
+        setNotice(`${gone.size} ${gone.size === 1 ? 'record' : 'records'} rejected and deleted.`)
+      }
+      setRejecting(null)
       setBusy(false)
     }
   }
@@ -122,7 +151,10 @@ export function Check() {
               />
               Select all
             </label>
-            <Button variant="jade" className="ml-auto" disabled={busy || chosen.length === 0} onClick={() => void verify(chosen)}>
+            <Button variant="danger" className="ml-auto" disabled={busy || chosen.length === 0} onClick={() => setRejecting(chosen)}>
+              <IconTrash /> Reject selected{chosen.length ? ` (${chosen.length})` : ''}
+            </Button>
+            <Button variant="jade" disabled={busy || chosen.length === 0} onClick={() => void verify(chosen)}>
               <IconShieldCheck /> Verify selected{chosen.length ? ` (${chosen.length})` : ''}
             </Button>
           </div>
@@ -138,10 +170,22 @@ export function Check() {
                 busy={busy}
                 onToggle={() => toggle(item.id)}
                 onVerify={() => void verify([item.id])}
+                onReject={() => setRejecting([item.id])}
               />
             ))}
           </div>
         </>
+      )}
+
+      {rejecting && (
+        <Confirm
+          title={rejecting.length === 1 && byId.get(rejecting[0]) ? `Reject ${codeOf(byId.get(rejecting[0])!)}?` : `Reject ${rejecting.length} records?`}
+          body={`${rejecting.length === 1 ? 'It is' : 'They are'} deleted with photos and links. This cannot be undone.`}
+          confirmLabel="Reject and delete"
+          busy={busy}
+          onClose={() => setRejecting(null)}
+          onConfirm={() => void reject(rejecting)}
+        />
       )}
     </div>
   )
@@ -155,6 +199,7 @@ function WaitingCard({
   busy,
   onToggle,
   onVerify,
+  onReject,
 }: {
   item: Item
   links: ItemLink[]
@@ -163,6 +208,7 @@ function WaitingCard({
   busy: boolean
   onToggle: () => void
   onVerify: () => void
+  onReject: () => void
 }) {
   const s = useStructure()
   const type = s.typeById(item.type_id)
@@ -238,9 +284,14 @@ function WaitingCard({
           </div>
         )}
       </div>
-      <Button variant="jade" className="w-full sm:w-auto" disabled={busy} onClick={onVerify}>
-        <IconShieldCheck /> Verify
-      </Button>
+      <div className="flex w-full gap-2 sm:w-auto sm:flex-col">
+        <Button variant="jade" className="flex-1 sm:flex-none" disabled={busy} onClick={onVerify}>
+          <IconShieldCheck /> Verify
+        </Button>
+        <Button variant="danger" className="flex-1 sm:flex-none" disabled={busy} onClick={onReject}>
+          <IconTrash /> Reject
+        </Button>
+      </div>
     </div>
   )
 }

@@ -14,6 +14,7 @@ import { More } from './pages/More'
 import { Play } from './pages/Play'
 import { Exam, Practice } from './pages/Practice'
 import { Reports } from './pages/Reports'
+import { ResultReport } from './pages/ResultReport'
 import { Settings } from './pages/Settings'
 import { Users } from './pages/Users'
 import { Check } from './pages/Check'
@@ -33,6 +34,8 @@ function Signed() {
       <Routes>
         {/* The game is full screen: no menus in front of the operator. */}
         <Route path="/play" element={<Play />} />
+        {/* A printable page: no menus, so it prints and saves as a clean PDF. */}
+        <Route path="/reports/result/:id" element={<ResultReport />} />
         <Route path="*" element={<WithMenu />} />
       </Routes>
     </StructureProvider>
