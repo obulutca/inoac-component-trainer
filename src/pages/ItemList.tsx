@@ -11,7 +11,8 @@ import { useStructure } from '../lib/structure'
 import type { Item, Status } from '../lib/types'
 
 export function ItemList() {
-  return <RecordList key={useLocation().key} />
+  const location = useLocation()
+  return <RecordList key={`${location.pathname}|${location.key}`} />
 }
 
 function RecordList() {

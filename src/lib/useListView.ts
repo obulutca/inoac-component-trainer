@@ -5,8 +5,10 @@ import { useLocation } from 'react-router'
 const recent = new Map<string, { view: unknown; top: number }>()
 
 export function useListView<T extends object>(initial: T, loaded: boolean) {
-  const { key } = useLocation()
-  const [view, setView] = useState<T>(() => (recent.get(key)?.view as T | undefined) ?? initial)
+  const location = useLocation()
+  // A typed URL or the first page all share the key "default", so add the path.
+  const key = `${location.pathname}|${location.key}`
+  const [view, setView] = useState<T>(() => ({ ...initial, ...(recent.get(key)?.view as Partial<T> | undefined) }))
   const restored = useRef(false)
   useLayoutEffect(() => {
     if (!loaded) return
