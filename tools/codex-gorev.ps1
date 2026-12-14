@@ -24,6 +24,7 @@ param(
   [switch]$Web,
   [switch]$Network,
   [switch]$Force,
+  [string]$Model,   # modeli elle sec (ornek: gpt-6.3-astra; 13 Ara 2026'dan beri Codex'te calisiyor); verilirse ucuzlatma yapilmaz
   [string]$WorkDir = "C:\Inaoc Test"
 )
 $repo = Split-Path $PSScriptRoot -Parent
@@ -39,6 +40,8 @@ $profiles = @{
 }
 $model = $profiles[$Tip].Model
 $effort = $profiles[$Tip].Effort
+$manual = [bool]$Model
+if ($manual) { $model = $Model }
 if ($Tip -eq "arastirma") { $Web = $true }
 
 # --- Gizlilik korumasi ---
@@ -58,7 +61,7 @@ if ($u) {
   }
   $resetSoon = $false
   if ($u.Reset5h) { $resetSoon = (([DateTimeOffset]::FromUnixTimeSeconds([int64]$u.Reset5h) - [DateTimeOffset]::Now).TotalMinutes -lt 120) }
-  if (($u.Used5h -ge 60 -and -not $resetSoon) -or $u.UsedWeek -gt $u.WeekElapsed + 15) {
+  if (-not $manual -and (($u.Used5h -ge 60 -and -not $resetSoon) -or $u.UsedWeek -gt $u.WeekElapsed + 15)) {
     $old = "$model/$effort"
     if ($model -eq "gpt-6.2-astra") { $model = "gpt-6.2-sol" }
     $effort = @{ "high" = "medium"; "medium" = "low"; "low" = "low" }[$effort]
