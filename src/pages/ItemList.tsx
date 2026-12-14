@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { useListView } from '../lib/useListView'
 import { IconCamera, IconPlus, IconSearch } from '../components/icons'
 import { PhotoRound } from '../components/PhotoRound'
 import { Thumb } from '../components/Thumb'
@@ -10,6 +11,10 @@ import { useStructure } from '../lib/structure'
 import type { Item, Status } from '../lib/types'
 
 export function ItemList() {
+  return <RecordList key={useLocation().key} />
+}
+
+function RecordList() {
   const { typeKey } = useParams()
   const s = useStructure()
   const { canEdit } = useAuth()
@@ -22,10 +27,9 @@ export function ItemList() {
   const [items, setItems] = useState<Item[] | null>(null)
   const [counts, setCounts] = useState<Record<string, number>>({})
   const [error, setError] = useState<string | null>(null)
-  const [q, setQ] = useState('')
-  const [status, setStatus] = useState<'all' | Status>('all')
-  const [kind, setKind] = useState<string | null>(null)
-  const [noPhoto, setNoPhoto] = useState(false)
+  const [{ q, status, kind, noPhoto }, updateView] = useListView(
+    { q: '', status: 'all' as 'all' | Status, kind: null as string | null, noPhoto: false }, !!items,
+  )
   const [round, setRound] = useState<Item[] | null>(null)
   const [reload, setReload] = useState(0)
 
@@ -35,9 +39,6 @@ export function ItemList() {
     if (!typeId) return
     setItems(null)
     setError(null)
-    setKind(null)
-    setQ('')
-    setNoPhoto(false)
     listItems(typeId).then(setItems, (e) => setError(errorText(e)))
     if (childRelId) childCounts(childRelId).then(setCounts, () => setCounts({}))
     else setCounts({})
@@ -84,24 +85,24 @@ export function ItemList() {
           <IconSearch className="pointer-events-none absolute top-3.5 left-3 text-mute" />
           <TextInput
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => updateView({ q: e.target.value })}
             placeholder={`Search name or ${type.code_label.toLowerCase()}`}
             aria-label={`Search ${type.label_plural}`}
             className="pl-11"
           />
         </div>
         <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-          <Chip selected={status === 'all'} onClick={() => setStatus('all')}>All</Chip>
-          <Chip selected={status === 'needs_check'} onClick={() => setStatus('needs_check')}>Needs check</Chip>
-          <Chip selected={status === 'verified'} onClick={() => setStatus('verified')}>Verified</Chip>
+        <Chip selected={status === 'all'} onClick={() => updateView({ status: 'all' })}>All</Chip>
+        <Chip selected={status === 'needs_check'} onClick={() => updateView({ status: 'needs_check' })}>Needs check</Chip>
+        <Chip selected={status === 'verified'} onClick={() => updateView({ status: 'verified' })}>Verified</Chip>
           {missing > 0 && (
-            <Chip selected={noPhoto} onClick={() => setNoPhoto(!noPhoto)}>
+          <Chip selected={noPhoto} onClick={() => updateView({ noPhoto: !noPhoto })}>
               No photo ({missing})
             </Chip>
           )}
           {choiceField && <span className="mx-1 w-px shrink-0 self-stretch bg-line" />}
           {choiceField?.options.map((o) => (
-            <Chip key={o} selected={kind === o} onClick={() => setKind(kind === o ? null : o)}>
+          <Chip key={o} selected={kind === o} onClick={() => updateView({ kind: kind === o ? null : o })}>
               {o}
             </Chip>
           ))}
@@ -153,6 +154,7 @@ export function ItemList() {
           <Link
             key={i.id}
             to={`/t/${type.key}/${i.id}`}
+              state={{ from: 'records' }}
             className="flex min-w-0 flex-col gap-2 rounded-2xl bg-panel p-2 transition hover:bg-panel2"
           >
             <Thumb photo={i.photos[0]} className="aspect-[4/3] w-full" />

@@ -23,15 +23,16 @@ interface Choice {
 
 function loadChoice(mode: Mode): Choice {
   const m = MODES[mode]
+  const defaultTime = mode === 'exam' ? 20 : 0
   try {
     const c = JSON.parse(localStorage.getItem(m.store) ?? '{}') as Partial<Choice>
     return {
       scope: Array.isArray(c.scope) ? c.scope : [],
       count: (m.counts as readonly number[]).includes(c.count ?? 0) ? c.count! : m.count,
-      seconds: TIMES.includes(c.seconds ?? -1) ? c.seconds! : 20,
+      seconds: TIMES.includes(c.seconds ?? -1) ? c.seconds! : defaultTime,
     }
   } catch {
-    return { scope: [], count: m.count, seconds: 20 }
+    return { scope: [], count: m.count, seconds: defaultTime }
   }
 }
 
@@ -181,7 +182,7 @@ function RoundStart({ mode }: { mode: Mode }) {
               <div className="flex flex-wrap gap-2">
                 {TIMES.map((t) => (
                   <Chip key={t} selected={choice.seconds === t} onClick={() => setChoice((c) => ({ ...c, seconds: t }))}>
-                    {t === 0 ? 'Off' : `${t} s`}
+                    {t === 0 ? (exam ? 'Off' : 'No timer') : `${t} s`}
                   </Chip>
                 ))}
               </div>

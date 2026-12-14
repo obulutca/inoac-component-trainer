@@ -16,7 +16,7 @@ import {
   type Sources,
 } from '../lib/importPlan'
 import { displayName } from '../lib/names'
-import { downloadBlob, parseDelimited, readWorkbook } from '../lib/sheet'
+import { downloadBlob, parseDelimited, readSheetFile, readWorkbook } from '../lib/sheet'
 import { useStructure } from '../lib/structure'
 import type { Item, Link as ItemLink } from '../lib/types'
 import { buildWorkbook, workbookFileName, workbookModel } from '../lib/workbook'
@@ -56,8 +56,14 @@ export function Import() {
   }, [load])
 
   const structure = useMemo(() => ({ types: s.types, fields: s.fields, relations: s.relations }), [s.types, s.fields, s.relations])
-  const pastedSources = useMemo(() => (pasted.trim() ? readFlatSources(parseDelimited(pasted), structure) : null), [pasted, structure])
-  const src = sources?.src ?? pastedSources
+  const paste = useMemo(() => {
+    try {
+      return { src: pasted.trim() ? readFlatSources(parseDelimited(pasted), structure) : null }
+    } catch (e) {
+      return { error: errorText(e) }
+    }
+  }, [pasted, structure])
+  const src = sources?.src ?? paste.src
   const plan = useMemo(() => (src && items ? planImport(src, structure, items, links, isAdmin) : null), [src, structure, items, links, isAdmin])
 
   if (s.loading || (!items && !error)) return <Loading />
@@ -86,7 +92,6 @@ export function Import() {
     try {
       const name = f.name.toLowerCase()
       let src: Sources
-      if (name.endsWith('.xls')) throw new Error('Old .xls files cannot be read. In Excel use File > Save As > Excel Workbook (.xlsx).')
       if (name.endsWith('.xlsx') || name.endsWith('.xlsm')) {
         const book = await readWorkbook(f)
         src = readWorkbookSources(book, structure, isAdmin)
@@ -97,7 +102,7 @@ export function Import() {
           src.notices.unshift(`This is not the app's Excel file, so the first sheet was read as a list: one row = one ${model.find((m) => m.kind === 'link')?.name.toLowerCase() ?? 'record'} line.`)
         }
       } else {
-        src = readFlatSources(parseDelimited(await f.text()), structure, f.name)
+        src = readFlatSources(await readSheetFile(f), structure, f.name)
       }
       setPasted('')
       setSources({ file: f.name, src })
@@ -137,7 +142,7 @@ export function Import() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="Import from Excel" sub="Add or update many records at once. Nothing changes in the app until you press Import." />
-      {error && <ErrorBox>{error}</ErrorBox>}
+      {(error || paste.error) && <ErrorBox>{error || paste.error}</ErrorBox>}
       {done && <DoneBox result={done} verified={verify && isAdmin} isAdmin={isAdmin} items={items ?? []} onClose={() => setDone(null)} />}
 
       <section className="rounded-3xl bg-panel p-4 sm:p-5">
@@ -330,8 +335,11 @@ export function Preview({
           <label className="mt-2 flex cursor-pointer gap-3 rounded-2xl bg-deep p-3">
             <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#1f6fd6]" checked={applyChanges} onChange={(e) => setApplyChanges(e.target.checked)} />
             <span>
-              <span className="block font-bold">Apply these changes</span>
-              <span className="block text-sm text-mute">When off, only new records and links are added; what is already in the app stays as it is.</span>
+              <span className="block font-bold">Update existing records</span>
+              <span className="block text-sm text-mute">
+                {applyChanges ? 'These changes will be applied on import.' :
+                  `${changeRows.length} ${changeRows.length === 1 ? 'change' : 'changes'} held. Turn on “Update existing records” to apply them.`}
+              </span>
             </span>
           </label>
         </div>
@@ -351,9 +359,9 @@ export function Preview({
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Button variant="primary" className="h-14 px-7 text-lg" disabled={busy || work === 0} onClick={onRun}>
-          <IconUpload /> {busy ? 'Importing…' : work === 0 ? 'Nothing to import' : sum.rowsWithProblems ? 'Import the rest' : 'Import'}
+          <IconUpload /> {busy ? 'Importing…' : work === 0 && changeRows.length && !applyChanges ? 'Changes held' : work === 0 ? 'Nothing to import' : sum.rowsWithProblems ? 'Import the rest' : 'Import'}
         </Button>
-        {work === 0 && !sum.rowsWithProblems && <span className="text-sm text-mute">Everything in the file is already in the app.</span>}
+        {work === 0 && !changeRows.length && !sum.rowsWithProblems && <span className="text-sm text-mute">Everything in the file is already in the app.</span>}
       </div>
     </section>
   )

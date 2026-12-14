@@ -99,9 +99,10 @@ export function Play() {
     }
   }, [s.loading, s.types, s.fields, s.relations])
 
-  const startRound = useCallback(() => {
+  const startRound = useCallback((missed?: Question[]) => {
     if (!data) return
-    setRound(buildRound(data, { count: n, scope }))
+    setReady(null)
+    setRound(missed ?? buildRound(data, { count: n, scope }))
     setIndex(0)
     setResult(null)
     setAnswers([])
@@ -310,7 +311,8 @@ export function Play() {
         passMark={save.status === 'saved' && save.saved.pass_mark !== null ? save.saved.pass_mark : passMarkOf(s.settings)}
         save={save}
         onRetry={() => operator && void store(answers, operator)}
-        onAgain={exam ? () => navigate('/exam') : startRound}
+        onAgain={exam ? () => navigate('/exam') : () => startRound()}
+        onMissed={exam ? undefined : () => startRound(answers.filter((a) => !a.right).map((a) => ({ ...a.q })))}
         onDone={() => navigate(home)}
       />
     )
@@ -478,7 +480,7 @@ function AnswerTile({
   const isRight = o.key === q.correct
   const isPicked = result?.picked === o.key
   const tf = q.layout === 'truefalse'
-  const tile = tf ? (o.key === 'true' ? TILES[3] : TILES[0]) : TILES[i % 4]
+  const tile = tf ? { bg: 'bg-panel2', text: 'text-white', num: '' } : TILES[i % 4]
 
   let state = 'border-transparent hover:brightness-110 active:scale-[.98]'
   if (result && hideTruth) {
@@ -529,7 +531,6 @@ function AnswerTile({
     return (
       <button type="button" disabled={!!result} onClick={() => onPick(o.key)} aria-label={o.label} className={`${common} h-28 flex-col items-center justify-center gap-1`}>
         {badge}
-        {o.key === 'true' ? <IconCheck size={34} /> : <IconX size={34} />}
         <span className="text-2xl font-extrabold">{o.label}</span>
       </button>
     )
@@ -552,7 +553,7 @@ function Feedback({ q, result, last, onNext }: { q: Question; result: Result; la
   useEffect(() => {
     button.current?.focus({ preventScroll: true })
   }, [])
-  const heading = result.right ? 'Correct!' : result.picked === null ? "Time's up" : 'Not this one'
+  const heading = result.right ? 'Correct!' : result.picked === null ? "Time's up" : q.layout === 'truefalse' ? 'Incorrect' : 'Not this one'
   return (
     <div className="ct-rise fixed inset-x-0 bottom-0 z-40" role="status">
       <div className="mx-auto max-w-3xl sm:px-4 sm:pb-4">
@@ -569,8 +570,14 @@ function Feedback({ q, result, last, onNext }: { q: Question; result: Result; la
             <span className="text-[28px] leading-none font-extrabold">{heading}</span>
           </div>
           <p className="font-medium">
-            {!result.right && picked && q.layout !== 'truefalse' ? `${picked.label} is not right. ` : ''}
-            {q.explain}
+            {q.layout === 'truefalse' ? (
+              <>
+                {picked && `You chose ${picked.label}. `}
+                {q.correct === 'true' ? 'True' : 'False'} is correct. {q.explain.replace(/^(Yes|No)\. /, '')}
+              </>
+            ) : (
+              <>{!result.right && picked && `${picked.label} is not right. `}{q.explain}</>
+            )}
           </p>
           {!result.right && result.picked && q.tips?.[result.picked] && (
             <p className="rounded-xl bg-black/20 px-3 py-2 font-bold">
@@ -601,6 +608,7 @@ function Results({
   save,
   onRetry,
   onAgain,
+  onMissed,
   onDone,
 }: {
   answers: Answered[]
@@ -611,6 +619,7 @@ function Results({
   save: SaveState
   onRetry: () => void
   onAgain: () => void
+  onMissed?: () => void
   onDone: () => void
 }) {
   const right = answers.filter((a) => a.right).length
@@ -681,6 +690,11 @@ function Results({
       )}
 
       <div className="flex flex-col gap-3 sm:flex-row">
+        {onMissed && misses.length > 0 && (
+          <Button variant="azure" className="min-h-14 flex-1 text-lg" disabled={save.status === 'saving'} onClick={onMissed}>
+            Practice missed again
+          </Button>
+        )}
         <Button variant="primary" className="h-14 flex-1 text-lg" disabled={save.status === 'saving'} onClick={onAgain}>
           {exam ? 'Next exam' : 'Play again'}
         </Button>

@@ -27,8 +27,8 @@ function demoTag(): Plugin {
       return html
         .replace(/<title>[^<]*<\/title>/, '<title>DEMO · Component Trainer</title>')
         .replace(
-          '</body>',
-          '<div style="position:fixed;top:8px;right:8px;z-index:100;pointer-events:none;background:#f5b400;color:#241a00;font:800 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px">DEMO · made-up data</div></body>',
+          '<body>',
+          '<body><div class="no-print" style="width:fit-content;margin:max(4px,env(safe-area-inset-top)) 8px 0 auto;pointer-events:none;background:var(--color-sun);color:var(--color-deep);font:800 10px/1 system-ui,sans-serif;padding:4px 8px;border-radius:999px">DEMO · made-up data</div>',
         )
     },
   }

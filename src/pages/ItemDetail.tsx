@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { IconBack, IconCheck, IconEdit, IconPlus, IconTrash } from '../components/icons'
 import { ItemPicker } from '../components/ItemPicker'
 import { LinkedItem, Unlink } from '../components/LinkedItem'
@@ -39,6 +39,7 @@ export function ItemDetail() {
   const s = useStructure()
   const { canEdit, isAdmin } = useAuth()
   const navigate = useNavigate()
+  const from = useLocation().state?.from
   const type = s.typeByKey(typeKey)
 
   const [item, setItem] = useState<Item | null | undefined>(undefined)
@@ -181,9 +182,11 @@ export function ItemDetail() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Link to={`/t/${type.key}`} className="inline-flex min-h-11 items-center gap-1 self-start font-bold text-mute hover:text-white">
-        <IconBack size={20} /> {type.label_plural}
-      </Link>
+      <Button variant="ghost" className="self-start text-mute" onClick={() =>
+        from === 'reports' || from === 'records' ? navigate(-1) : navigate(`/t/${type.key}`)
+      }>
+        <IconBack size={20} /> {from === 'reports' ? 'Reports' : type.label_plural}
+      </Button>
 
       {error && <ErrorBox>{error}</ErrorBox>}
       {busy && <div className="rounded-2xl bg-azure/30 px-4 py-3 font-bold">{busy}</div>}

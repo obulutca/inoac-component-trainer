@@ -19,6 +19,7 @@ import {
 import { downloadBlob, toCsv } from '../lib/sheet'
 import { codeOf } from '../lib/quiz'
 import { useStructure } from '../lib/structure'
+import { useListView } from '../lib/useListView'
 import type { Item } from '../lib/types'
 
 type Period = '30' | '90' | 'all'
@@ -58,16 +59,16 @@ function pct(right: number, total: number): number {
 export function Reports() {
   const s = useStructure()
   const passMark = passMarkOf(s.settings)
-  const [period, setPeriod] = useState<Period>('90')
-  const [mode, setMode] = useState<ModeFilter>('both')
   const [report, setReport] = useState<ReportData | null>(null)
+  const [{ period, mode, shown }, updateView] = useListView<{ period: Period; mode: ModeFilter; shown: number }>(
+    { period: '90', mode: 'exam', shown: SHOW }, !!report,
+  )
   const [items, setItems] = useState<Map<string, Item>>(new Map())
   const [pairs, setPairs] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<Attempt | null>(null)
   const [editing, setEditing] = useState<Operator | null>(null)
   const [removing, setRemoving] = useState<{ op: Operator; n: number } | null>(null)
-  const [shown, setShown] = useState(SHOW)
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
@@ -128,14 +129,14 @@ export function Reports() {
       <div className="flex flex-wrap gap-x-5 gap-y-2">
         <div className="flex flex-wrap gap-2">
           {PERIODS.map(([p, label]) => (
-            <Chip key={p} selected={period === p} onClick={() => setPeriod(p)}>
+            <Chip key={p} selected={period === p} onClick={() => updateView({ period: p })}>
               {label}
             </Chip>
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
           {MODES.map(([m, label]) => (
-            <Chip key={m} selected={mode === m} onClick={() => setMode(m)}>
+            <Chip key={m} selected={mode === m} onClick={() => updateView({ mode: m })}>
               {label}
             </Chip>
           ))}
@@ -144,9 +145,9 @@ export function Reports() {
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Tile n={exams.length} label={exams.length === 1 ? 'exam' : 'exams'} />
-        <Tile n={exams.length ? `${pct(passed, exams.length)}%` : '—'} label="of exams passed" />
+        <Tile n={exams.length ? `${pct(passed, exams.length)}%` : '—'} label={`${passed}/${exams.length} exams passed`} />
         <Tile n={people} label={people === 1 ? 'operator' : 'operators'} />
-        <Tile n={view.answers.length ? `${pct(right, view.answers.length)}%` : '—'} label={`right of ${view.answers.length} answers`} />
+        <Tile n={view.answers.length ? `${pct(right, view.answers.length)}%` : '—'} label={`${right}/${view.answers.length} answers right`} />
       </div>
 
       {view.attempts.length === 0 ? (
@@ -207,7 +208,7 @@ export function Reports() {
               ))}
             </div>
             {view.attempts.length > shown && (
-              <Button variant="ghost" className="mt-2" onClick={() => setShown((n) => n + SHOW)}>
+                <Button variant="ghost" className="mt-2" onClick={() => updateView({ shown: shown + SHOW })}>
                 Show more ({view.attempts.length - shown} left)
               </Button>
             )}
@@ -437,6 +438,7 @@ function Matrix({
                             className={`inline-block min-w-14 rounded-lg px-2 py-1 font-extrabold tabular-nums ${tone(cell)}`}
                           >
                             {pct(cell.right, cell.total)}%
+                            <span className="ml-1 text-xs font-medium">{cell.right}/{cell.total}</span>
                           </span>
                         ) : (
                           <span className="text-mute">—</span>
@@ -447,6 +449,7 @@ function Matrix({
                   <td className="border-t-2 border-ground px-1.5 py-1.5 text-center">
                     <span className={`inline-block min-w-14 rounded-lg px-2 py-1 font-extrabold tabular-nums ${tone(all)}`}>
                       {pct(all.right, all.total)}%
+                      <span className="ml-1 text-xs font-medium">{all.right}/{all.total}</span>
                     </span>
                   </td>
                   <td className="border-t-2 border-ground px-3 py-1.5 whitespace-nowrap">
@@ -552,7 +555,7 @@ function ItemLink({ item, children }: { item: Item; children: ReactNode }) {
   const s = useStructure()
   const type = s.typeById(item.type_id)
   return type ? (
-    <Link to={`/t/${type.key}/${item.id}`} className="hover:underline">
+      <Link to={`/t/${type.key}/${item.id}`} state={{ from: 'reports' }} className="hover:underline">
       {children}
     </Link>
   ) : (
@@ -668,6 +671,7 @@ function AttemptDialog({
           <div className="flex flex-wrap gap-2">
             <Link
               to={`/reports/result/${attempt.id}`}
+              state={{ from: 'reports' }}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-azure px-4 font-bold text-white hover:brightness-110"
             >
               <IconExam size={18} /> Open report

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { useCallback, useEffect, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import logoUrl from '../assets/inoac-logo.png'
 import { IconBack, IconCheck, IconDownload, IconX } from '../components/icons'
 import { Button, ErrorBox, Loading } from '../components/ui'
@@ -38,9 +38,27 @@ function duration(a: Attempt): string | null {
  */
 export function ResultReport() {
   const { id = '' } = useParams()
+  return <ResultPage key={id} id={id} />
+}
+
+function ResultPage({ id }: { id: string }) {
+  const navigate = useNavigate()
+  const fromReports = useLocation().state?.from === 'reports'
   const { isAdmin } = useAuth()
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [settled, setSettled] = useState(new Set<number>())
+  const finish = useCallback((i: number) => {
+    setSettled((done) => (done.has(i) ? done : new Set(done).add(i)))
+  }, [])
+  // A stalled photo must not block printing for good.
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    if (!data) return
+    const id = window.setTimeout(() => setWaited(true), 15000)
+    return () => window.clearTimeout(id)
+  }, [data])
+  const ready = data && (waited || settled.size === data.answers.length)
 
   useEffect(() => {
     if (!isAdmin) return
@@ -76,13 +94,13 @@ export function ResultReport() {
   return (
     <div className="min-h-dvh bg-ground print:bg-white">
       <div className="no-print sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-deep px-4 py-3 shadow-lg">
-        <Link to="/reports" className="inline-flex min-h-11 items-center gap-2 rounded-2xl px-3 font-bold hover:bg-panel2">
+        <Button variant="ghost" onClick={() => fromReports ? navigate(-1) : navigate('/reports')}>
           <IconBack size={20} /> Reports
-        </Link>
+        </Button>
         <div className="ml-auto flex items-center gap-3">
           <span className="hidden text-sm text-mute sm:inline">In the print window choose “Save as PDF”.</span>
-          <Button variant="azure" disabled={!data} onClick={() => window.print()}>
-            <IconDownload size={18} /> Download PDF
+          <Button variant="azure" disabled={!ready} onClick={() => window.print()}>
+            <IconDownload size={18} /> {ready || error ? 'Download PDF' : 'Preparing…'}
           </Button>
         </div>
       </div>
@@ -94,13 +112,13 @@ export function ResultReport() {
           </div>
         )}
         {!data && !error && <Loading label="Opening the report…" />}
-        {data && <Paper data={data} />}
+        {data && <Paper data={data} finish={finish} />}
       </div>
     </div>
   )
 }
 
-function Paper({ data }: { data: Loaded }) {
+function Paper({ data, finish }: { data: Loaded; finish: (i: number) => void }) {
   const { attempt: a, operator, answers, items } = data
   const score = pct(a.correct, a.total)
   const wrong = answers.filter((x) => !x.is_right && x.picked_label !== null).length
@@ -180,7 +198,7 @@ function Paper({ data }: { data: Loaded }) {
                 <tr key={x.seq} className={`report-row border-b border-[#d7dbe4] align-top ${x.is_right ? '' : 'bg-[#fdf1f0]'}`}>
                   <td className="py-1.5 pr-2 tabular-nums text-[#5b6478]">{i + 1}</td>
                   <td className="py-1.5 pr-2">
-                    <Pic photo={shown?.photos[0]} title={shown ? codeOf(shown) : ''} />
+                    <Pic photo={shown?.photos[0]} title={shown ? codeOf(shown) : ''} index={i} finish={finish} />
                   </td>
                   <td className="py-1.5 pr-2 font-bold [overflow-wrap:anywhere]">{x.question}</td>
                   <td className="py-1.5 pr-2 [overflow-wrap:anywhere]">{x.picked_label ?? <i className="text-[#5b6478]">No answer</i>}</td>
@@ -212,6 +230,7 @@ function Paper({ data }: { data: Loaded }) {
         ))}
       </section>
 
+      <style>{`@page { @bottom-right { content: "ID ${a.id.replace(/[^a-zA-Z0-9-]/g, '')}"; font: 9px sans-serif; } }`}</style>
       <footer className="flex justify-between border-t border-[#d7dbe4] pt-2 text-[11px] text-[#5b6478]">
         <span>INOAC Exterior Systems · Component Trainer</span>
         <span>
@@ -223,20 +242,25 @@ function Paper({ data }: { data: Loaded }) {
 }
 
 /** A small part photo. Loaded at once (not lazily), so it is there when the page is printed. */
-function Pic({ photo, title }: { photo?: Photo; title: string }) {
+function Pic({ photo, title, index, finish }: { photo?: Photo; title: string; index: number; finish: (i: number) => void }) {
   const path = photo ? (photo.thumb_path ?? photo.path) : null
   const [url, setUrl] = useState<string | null>(path ? cachedUrl(path) : null)
   useEffect(() => {
-    if (!path || url) return
+    if (!path) return finish(index)
+    if (url) return
     let alive = true
-    resolveUrl(path).then((u) => alive && setUrl(u))
+    resolveUrl(path).then((u) => {
+      if (!alive) return
+      if (u) setUrl(u)
+      else finish(index)
+    }).catch(() => { if (alive) finish(index) })
     return () => {
       alive = false
     }
-  }, [path, url])
+  }, [path, url, index, finish])
   return (
     <div className="flex h-[14mm] w-[14mm] items-center justify-center overflow-hidden rounded border border-[#d7dbe4] bg-white" title={title}>
-      {url && <img src={url} alt={title} className="h-full w-full object-contain" />}
+      {url && <img src={url} alt={title} onLoad={() => finish(index)} onError={() => finish(index)} className="h-full w-full object-contain" />}
     </div>
   )
 }
