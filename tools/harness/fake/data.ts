@@ -4,7 +4,9 @@
  */
 type Row = Record<string, unknown>
 
-const day = (n: number, h = 9) => new Date(Date.UTC(2026, 11, n, h, 15)).toISOString()
+// Keep the sample report inside the default date window.
+const today = new Date()
+const day = (n: number, h = 9) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + n - 14, h, 15)).toISOString()
 
 export const profiles: Row[] = [
   { id: 'u-admin', email: 'admin@example.com', display_name: 'Alex Admin', role: 'admin', created_at: day(5) },
@@ -42,6 +44,7 @@ const item = (id: string, type_id: string, name: string, code: string | null, da
   code,
   data,
   status,
+  first_verified_at: status === 'verified' || id === 'k10' ? day(10) : null,
   is_sample: false,
   created_at: day(10),
   updated_at: day(11),
@@ -140,7 +143,7 @@ export const operators: Row[] = [
 const parentLabel: Record<string, string> = { p1: '101 Spoiler', p2: '101 Wing', p3: '204 Spoiler', p4: '315 Spoiler', p5: '315 Wing' }
 const partLabel: Record<string, string> = { k1: 'M6 Stud', k2: 'M6 Stud long', k3: 'W-Clip', k4: 'Push nut', k5: 'U-nut', k6: 'Retainer', k7: 'Grommet', k8: 'Hex nut M6', k9: 'Foam tape 25 mm' }
 
-type Spec = [string, string, string, string | null] // parent, right part, picked part (null = no answer), kind
+type Spec = [string, string, string | null, string] // parent, right part, picked part (null = no answer), kind
 const answerSets: Spec[] = [
   ['p1', 'k1', 'k1', 'identify'],
   ['p1', 'k3', 'k3', 'part_on_parent'],
@@ -175,18 +178,21 @@ function addAttempt(id: string, mode: string, operator_id: string, d: number, wr
             : kind === 'quantity'
               ? `How many ${partLabel[right]} go on ${parentLabel[p]}?`
               : `${partLabel[right]} goes on ${parentLabel[p]}.`
+    const correctId = kind === 'which_parent' ? p : kind === 'quantity' || kind === 'true_false' ? null : right
+    const correctLabel = kind === 'quantity' ? String(links.find((l) => l.parent_id === p && l.child_id === right)?.qty)
+      : kind === 'true_false' ? 'True' : kind === 'which_parent' ? parentLabel[p] : partLabel[right]
     attempt_answers.push({
       attempt_id: id,
-      seq: i,
+      seq: i + 1,
       kind,
       question,
-      parent_id: p,
+      parent_id: kind === 'identify' ? null : p,
       subject_id: right,
-      correct_id: right,
-      picked_id: picked,
-      parent_label: parentLabel[p],
-      correct_label: partLabel[right],
-      picked_label: picked ? partLabel[picked] : null,
+      correct_id: correctId,
+      picked_id: picked ? (isRight ? correctId : picked) : null,
+      parent_label: kind === 'identify' ? null : parentLabel[p],
+      correct_label: correctLabel,
+      picked_label: picked ? (isRight ? correctLabel : partLabel[picked]) : null,
       is_right: isRight,
       ms: 3000 + ((i * 1700) % 9000),
     })

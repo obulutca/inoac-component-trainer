@@ -5,7 +5,7 @@ import type { ImportResult } from './importPlan'
 import type { Item, Link, LinkWithItem, Photo, Profile, Role, Similar, SimilarWithItem, Status } from './types'
 
 const PHOTO_COLS = 'id,item_id,path,thumb_path,sort'
-const ITEM_COLS = `id,type_id,code,name,data,status,is_sample,created_at,updated_at,item_photos(${PHOTO_COLS})`
+const ITEM_COLS = `id,type_id,code,name,data,status,first_verified_at,is_sample,created_at,updated_at,item_photos(${PHOTO_COLS})`
 const LINK_COLS = 'id,relation_type_id,parent_id,child_id,qty,note'
 const SIMILAR_COLS = 'id,a_id,b_id,note'
 
@@ -89,6 +89,16 @@ export async function loadItems(ids: string[]): Promise<Item[]> {
     out.push(...((data ?? []) as unknown as RawItem[]).map(toItem))
   }
   return out
+}
+
+/** A different admin may have verified this record since Check opened. */
+export async function rejectItem(item: Item): Promise<void> {
+  const { data, error } = await supabase.from('items').delete()
+    .eq('id', item.id).eq('status', 'needs_check').is('first_verified_at', null)
+    .select('id').maybeSingle()
+  if (error) throw error
+  if (!data) throw new Error('This record changed. Refresh Check and try again.')
+  await removeStoredFiles(item.photos)
 }
 
 export async function deleteItem(item: Item): Promise<void> {

@@ -283,6 +283,7 @@ const makers: Record<QuestionKind, Maker> = {
 
   /** Part shown -> which program uses it? (2 to 4 programs) */
   which_parent(v) {
+    if (v.parents.length < 2) return null
     const child = pick(v.scopedChildren())
     if (!child) return null
     const users = new Set(v.usesOf(child.id).map((l) => l.parent_id))
@@ -382,7 +383,9 @@ const makers: Record<QuestionKind, Maker> = {
 
 function views(data: QuizData, scope: string[]): RelationView[] {
   const set = new Set(scope)
+  const parentTypes = new Set(data.relations.map((r) => r.parent_type_id))
   return data.relations
+    .filter((r) => !parentTypes.has(r.child_type_id))
     .filter((r) => data.types.some((t) => t.id === r.parent_type_id) && data.types.some((t) => t.id === r.child_type_id))
     .map((r) => new RelationView(data, r, set))
     .filter((v) => v.parents.length > 0)
@@ -432,12 +435,12 @@ export function readiness(data: QuizData, scope: string[], most = 20): Readiness
   const vs = views(data, [])
   const main = vs[0]
   if (!main) return null
-  const scoped = views(data, scope)[0]
-  const children = scoped ? scoped.scopedChildren() : []
+  const distinct = (items: Item[]) => [...new Map(items.map((item) => [item.id, item])).values()]
+  const children = distinct(views(data, scope).flatMap((v) => v.scopedChildren()))
   return {
-    parentLabel: main.parentType.label_plural,
-    childLabel: main.childType.label_plural,
-    parents: [...main.parents].sort((a, b) => codeOf(a).localeCompare(codeOf(b))),
+    parentLabel: vs.every((v) => v.parentType.id === main.parentType.id) ? main.parentType.label_plural : 'Groups',
+    childLabel: vs.every((v) => v.childType.id === main.childType.id) ? main.childType.label_plural : 'Parts',
+    parents: distinct(vs.flatMap((v) => v.parents)).sort((a, b) => codeOf(a).localeCompare(codeOf(b))),
     children: children.length,
     childrenWithPhoto: children.filter((c) => c.photos.length > 0).length,
     possible: buildRound(data, { count: most, scope }).length,

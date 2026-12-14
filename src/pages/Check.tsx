@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { IconShieldCheck, IconTrash } from '../components/icons'
+import { IconEdit, IconShieldCheck, IconTrash } from '../components/icons'
 import { Thumb } from '../components/Thumb'
 import { Button, Chip, Confirm, ErrorBox, Loading, PageHeader } from '../components/ui'
-import { deleteItem, errorText, loadAllForQuiz, verifyItems, WAITING_CHANGED } from '../lib/data'
+import { rejectItem, errorText, loadAllForQuiz, verifyItems, WAITING_CHANGED } from '../lib/data'
 import { codeOf } from '../lib/quiz'
 import { useStructure } from '../lib/structure'
 import type { Item, Link as ItemLink } from '../lib/types'
@@ -14,7 +14,7 @@ export function Check() {
   const [items, setItems] = useState<Item[] | null>(null)
   const [links, setLinks] = useState<ItemLink[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [typeId, setTypeId] = useState<string>('all')
+  const [filter, setTypeId] = useState<string>('all')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -36,6 +36,7 @@ export function Check() {
 
   const byId = useMemo(() => new Map((items ?? []).map((i) => [i.id, i])), [items])
   const waiting = useMemo(() => (items ?? []).filter((i) => i.status === 'needs_check'), [items])
+  const typeId = waiting.some((item) => item.type_id === filter) ? filter : 'all'
   const shown = waiting.filter((i) => typeId === 'all' || i.type_id === typeId)
 
   async function verify(ids: string[]) {
@@ -66,8 +67,8 @@ export function Check() {
     try {
       for (const id of ids) {
         const item = byId.get(id)
-        if (!item) continue
-        await deleteItem(item)
+        if (!item || item.first_verified_at !== null) continue
+        await rejectItem(item)
         gone.add(id)
       }
     } catch (e) {
@@ -133,10 +134,10 @@ export function Check() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-deep p-3">
-            <label className="flex cursor-pointer items-center gap-2.5 px-1 font-bold">
+            <label className="flex cursor-pointer min-h-11 items-center gap-2.5 px-1 font-bold">
               <input
                 type="checkbox"
-                className="h-5 w-5 accent-[#1f6fd6]"
+                className="h-5 w-5 accent-azure"
                 checked={allShownSelected}
                 onChange={() =>
                   setSelected((sel) => {
@@ -151,9 +152,11 @@ export function Check() {
               />
               Select all
             </label>
-            <Button variant="danger" className="ml-auto" disabled={busy || chosen.length === 0} onClick={() => setRejecting(chosen)}>
-              <IconTrash /> Reject selected{chosen.length ? ` (${chosen.length})` : ''}
-            </Button>
+            {chosen.length > 0 && chosen.every((id) => byId.get(id)?.first_verified_at === null) && (
+              <Button variant="danger" className="ml-auto" disabled={busy} onClick={() => setRejecting(chosen)}>
+                <IconTrash /> Reject selected ({chosen.length})
+              </Button>
+            )}
             <Button variant="jade" disabled={busy || chosen.length === 0} onClick={() => void verify(chosen)}>
               <IconShieldCheck /> Verify selected{chosen.length ? ` (${chosen.length})` : ''}
             </Button>
@@ -229,7 +232,7 @@ function WaitingCard({
       <input
         type="checkbox"
         aria-label={`Select ${codeOf(item)}`}
-        className="mt-1 h-5 w-5 shrink-0 cursor-pointer accent-[#1f6fd6]"
+        className="size-11 shrink-0 cursor-pointer accent-azure"
         checked={checked}
         onChange={onToggle}
       />
@@ -288,9 +291,15 @@ function WaitingCard({
         <Button variant="jade" className="flex-1 sm:flex-none" disabled={busy} onClick={onVerify}>
           <IconShieldCheck /> Verify
         </Button>
-        <Button variant="danger" className="flex-1 sm:flex-none" disabled={busy} onClick={onReject}>
-          <IconTrash /> Reject
-        </Button>
+        {item.first_verified_at === null ? (
+          <Button variant="danger" className="flex-1 sm:flex-none" disabled={busy} onClick={onReject}>
+            <IconTrash /> Reject
+          </Button>
+        ) : (
+          <Link to={`${href}/edit`} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl bg-panel2 px-4 font-bold sm:flex-none">
+            <IconEdit /> Edit
+          </Link>
+        )}
       </div>
     </div>
   )

@@ -75,13 +75,14 @@ export function SamplePill() {
   return <span className="inline-block rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold text-mute">Sample</span>
 }
 
-export function Stepper({ value, onChange, min = 0, label }: { value: number; onChange: (v: number) => void; min?: number; label: string }) {
+export function Stepper({ value, onChange, min = 0, label }: { value: number | null; onChange: (v: number) => void; min?: number; label: string }) {
   return (
     <div className="flex items-center" role="group" aria-label={label}>
       <button
         type="button"
         aria-label={`Less ${label}`}
-        onClick={() => onChange(Math.max(min, value - 1))}
+        disabled={value === null}
+        onClick={() => onChange(Math.max(min, (value ?? min) - 1))}
         className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-sun-soft hover:bg-panel2"
       >
         <IconMinus />
@@ -89,17 +90,18 @@ export function Stepper({ value, onChange, min = 0, label }: { value: number; on
       <input
         aria-label={label}
         inputMode="numeric"
-        value={value}
+        value={value ?? ''}
+        placeholder="Unknown"
         onChange={(e) => {
           const n = parseInt(e.target.value.replace(/\D/g, ''), 10)
           onChange(Number.isFinite(n) ? Math.max(min, n) : min)
         }}
-        className="w-10 bg-transparent text-center text-lg font-extrabold focus:outline-none"
+        className="h-11 w-22 bg-transparent text-center text-lg font-extrabold placeholder:text-base placeholder:text-mute"
       />
       <button
         type="button"
         aria-label={`More ${label}`}
-        onClick={() => onChange(value + 1)}
+        onClick={() => onChange((value ?? 0) + 1)}
         className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-sun-soft hover:bg-panel2"
       >
         <IconPlus />

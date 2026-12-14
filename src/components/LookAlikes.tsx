@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../lib/auth'
-import { addSimilar, byName, codeHint, displayName, errorText, removeSimilar, setSimilarNote, similarOf } from '../lib/data'
+import { addSimilar, byName, displayName, errorText, removeSimilar, setSimilarNote, similarOf } from '../lib/data'
 import type { EntityType, Item, SimilarWithItem } from '../lib/types'
-import { IconPlus, IconTwins, IconX } from './icons'
+import { IconPlus, IconTwins } from './icons'
 import { ItemPicker } from './ItemPicker'
-import { Thumb } from './Thumb'
-import { Button, ErrorBox, TextInput } from './ui'
+import { LinkedItem, Unlink } from './LinkedItem'
+import { Button, ErrorBox } from './ui'
 
 /**
  * "Looks like" on a record page: records people mix up with this one, each with a tip on how to tell them
@@ -74,36 +74,30 @@ export function LookAlikes({ item, type }: { item: Item; type: EntityType }) {
       )}
       <div className="flex flex-col divide-y-2 divide-ground">
         {list.map((p) => (
-          <div key={p.id} className="flex flex-wrap items-center gap-3 py-2.5">
-            <Link to={`/t/${type.key}/${p.item.id}`} className="flex min-w-0 flex-1 basis-52 items-center gap-3">
-              <Thumb photo={p.item.photos[0]} className="h-12 w-16 shrink-0" />
-              <div className="min-w-0">
-                <div className="font-extrabold [overflow-wrap:anywhere]">{displayName(p.item)}</div>
-                {codeHint(p.item) && <div className="truncate text-sm text-mute">{codeHint(p.item)}</div>}
-              </div>
+          <div key={p.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center">
+            <Link to={`/t/${type.key}/${p.item.id}`} className="min-w-0 flex-1">
+              <LinkedItem item={p.item} />
             </Link>
             {canEdit ? (
-              <div className="flex min-w-0 flex-[2] basis-64 items-center gap-1">
-                <TextInput
+              <div className="flex min-w-0 items-center gap-2 sm:flex-[2]">
+                <textarea rows={2}
                   value={notes[p.id] ?? ''}
                   onChange={(e) => setNotes((n) => ({ ...n, [p.id]: e.target.value }))}
                   onBlur={() => saveNote(p)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      e.currentTarget.blur()
+                    }
+                  }}
                   placeholder="How to tell them apart, e.g. W20 has longer legs"
                   aria-label={`Tip for ${displayName(item)} and ${displayName(p.item)}`}
-                  className="h-11"
+                  className="min-h-11 min-w-0 flex-1 rounded-xl border-2 border-line bg-deep p-2 text-white placeholder:text-mute"
                 />
-                <button
-                  type="button"
-                  aria-label={`Remove look-alike ${displayName(p.item)}`}
-                  onClick={() => void act(() => removeSimilar(p.id))}
-                  className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white"
-                >
-                  <IconX />
-                </button>
+                <Unlink item={p.item} onConfirm={() => void act(() => removeSimilar(p.id))} />
               </div>
             ) : (
-              p.note && <div className="flex-[2] basis-64 text-sm">{p.note}</div>
+              p.note && <div className="text-sm [overflow-wrap:anywhere] sm:flex-[2]">{p.note}</div>
             )}
           </div>
         ))}

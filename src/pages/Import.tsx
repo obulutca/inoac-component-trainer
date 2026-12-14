@@ -33,7 +33,7 @@ export function Import() {
   const [pasted, setPasted] = useState('')
   const [reading, setReading] = useState(false)
   const [making, setMaking] = useState(false)
-  const [applyChanges, setApplyChanges] = useState(true)
+  const [applyChanges, setApplyChanges] = useState(false)
   const [verify, setVerify] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -78,7 +78,8 @@ export function Import() {
   }
 
   async function onFile(f: File | undefined) {
-    if (!f) return
+    if (!f || reading || busy) return
+    setApplyChanges(false)
     setError(null)
     setDone(null)
     setReading(true)
@@ -111,6 +112,7 @@ export function Import() {
 
   function clearInput() {
     setSources(null)
+    setApplyChanges(false)
     setPasted('')
   }
 
@@ -197,6 +199,7 @@ export function Import() {
             <textarea
               value={pasted}
               onChange={(e) => {
+                setApplyChanges(false)
                 setPasted(e.target.value)
                 setDone(null)
               }}
@@ -209,7 +212,7 @@ export function Import() {
         )}
       </section>
 
-      {plan && <Preview plan={plan} applyChanges={applyChanges} setApplyChanges={setApplyChanges} verify={verify} setVerify={setVerify} isAdmin={isAdmin} busy={busy} onRun={() => void run(plan)} />}
+      {plan && !reading && <Preview plan={plan} applyChanges={applyChanges} setApplyChanges={setApplyChanges} verify={verify} setVerify={setVerify} isAdmin={isAdmin} busy={busy} onRun={() => void run(plan)} />}
     </div>
   )
 }

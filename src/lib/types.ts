@@ -53,6 +53,7 @@ export interface Item {
   name: string | null
   data: Record<string, unknown>
   status: Status
+  first_verified_at: string | null
   is_sample: boolean
   created_at: string
   updated_at: string

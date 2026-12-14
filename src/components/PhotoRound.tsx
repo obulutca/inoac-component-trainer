@@ -16,7 +16,7 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
   const [camera, setCamera] = useState(true)
   const [pending, setPending] = useState(0)
   const [saved, setSaved] = useState(0)
-  const [failed, setFailed] = useState<string[]>([])
+  const [failed, setFailed] = useState<{ target: Item; file: File }[]>([])
   const chain = useRef<Promise<void>>(Promise.resolve())
   const [noCamera, setNoCamera] = useState(false)
   const [toast, setToast] = useState('')
@@ -28,11 +28,16 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
     chain.current = chain.current.then(async () => {
       try {
         const img = await prepareImage(file)
-        await uploadPhoto(target.id, img, 0)
-        URL.revokeObjectURL(img.preview)
+        try {
+          await uploadPhoto(target.id, img, 0)
+        } finally {
+          URL.revokeObjectURL(img.preview)
+        }
         setSaved((n) => n + 1)
+        setToast(`Saved · ${displayName(target)}`)
       } catch {
-        setFailed((f) => [...f, displayName(target)])
+        setFailed((f) => [...f, { target, file }])
+        setToast(`Not saved · ${displayName(target)}`)
       } finally {
         setPending((n) => n - 1)
       }
@@ -60,7 +65,7 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
           subtitle={`${index + 1} of ${items.length}${codeHint(item) ? ` · ${codeHint(item)}` : ''}`}
           onPhoto={(file) => {
             save(item, file)
-            next('✓ Saved')
+            next('Queued')
           }}
           action={{ label: 'Skip', onClick: () => next('Skipped') }}
           toast={toast}
@@ -73,7 +78,7 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
       )}
       {!camera && (
         <div role="dialog" aria-modal="true" aria-label="Photo round" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
-          <div className="flex w-full max-w-sm flex-col gap-3 rounded-3xl bg-panel p-5">
+          <div className="flex max-h-full w-full max-w-sm flex-col gap-3 overflow-y-auto rounded-3xl bg-panel p-5">
             {(!supported || noCamera) && (
               <ErrorBox>
                 The camera could not start. Allow camera access for this site in the phone's settings and try again, or add photos one by one from each record.
@@ -81,7 +86,7 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
             )}
             {pending > 0 ? (
               <>
-                <h2 className="text-xl font-extrabold">Saving photos…</h2>
+                <h2 className="text-xl font-extrabold">Queued for upload…</h2>
                 <p className="text-mute">
                   {pending} left. Keep this screen open.
                 </p>
@@ -89,9 +94,18 @@ export function PhotoRound({ items, onClose }: { items: Item[]; onClose: (saved:
             ) : (
               <>
                 <h2 className="flex items-center gap-2 text-xl font-extrabold">
-                  <IconCheck /> {saved} {saved === 1 ? 'photo' : 'photos'} saved
+                  {saved > 0 ? <><IconCheck /> Saved · {saved} {saved === 1 ? 'photo' : 'photos'}</> : 'No photos saved'}
                 </h2>
-                {failed.length > 0 && <ErrorBox>Not saved: {failed.join(', ')}. Check the connection and try again.</ErrorBox>}
+                {failed.length > 0 && <ErrorBox>Not saved. Retry before you leave.</ErrorBox>}
+                {failed.map(({ target, file }) => (
+                  <div key={target.id} className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{displayName(target)} {codeHint(target)}</span>
+                    <Button variant="azure" onClick={() => {
+                      setFailed((list) => list.filter((entry) => entry.target.id !== target.id))
+                      save(target, file)
+                    }}>Retry</Button>
+                  </div>
+                ))}
               </>
             )}
             <Button variant="primary" className="h-12" disabled={!finished} onClick={() => onClose(saved)}>

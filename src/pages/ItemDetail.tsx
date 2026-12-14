@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { IconBack, IconCheck, IconEdit, IconPlus, IconTrash, IconX } from '../components/icons'
+import { IconBack, IconCheck, IconEdit, IconPlus, IconTrash } from '../components/icons'
 import { ItemPicker } from '../components/ItemPicker'
+import { LinkedItem, Unlink } from '../components/LinkedItem'
 import { LookAlikes } from '../components/LookAlikes'
 import { PhotoInput } from '../components/PhotoInput'
 import { Thumb } from '../components/Thumb'
@@ -10,7 +11,6 @@ import { useAuth } from '../lib/auth'
 import {
   byName,
   childLinks,
-  codeHint,
   deleteItem,
   displayName,
   errorText,
@@ -139,7 +139,7 @@ export function ItemDetail() {
             <h2 className="text-xl font-extrabold">{title}</h2>
             <div className="text-sm text-mute">
               {links.length} {links.length === 1 ? other.label.toLowerCase() : other.label_plural.toLowerCase()}
-              {rel.has_qty && side === 'child' && links.length > 0 && ` · ${total} pieces in total`}
+              {rel.has_qty && side === 'child' && links.length > 0 && (links.some((l) => l.qty === null) ? ' · Total unknown' : ` · ${total} pieces in total`)}
             </div>
           </div>
           {canEdit && (
@@ -158,29 +158,19 @@ export function ItemDetail() {
         {links.length === 0 && <div className="rounded-2xl border-2 border-dashed border-line px-4 py-6 text-center text-mute">None yet.</div>}
         <div className="flex flex-col divide-y-2 divide-ground">
           {links.map((l) => (
-            <div key={l.id} className="flex items-center gap-3 py-2">
-              <Link to={`/t/${other.key}/${l.item.id}`} className="flex min-w-0 flex-1 items-center gap-3">
-                <Thumb photo={l.item.photos[0]} className="h-12 w-16 shrink-0" />
-                <div className="min-w-0">
-                  <div className="font-extrabold [overflow-wrap:anywhere]">{displayName(l.item)}</div>
-                  {codeHint(l.item) && <div className="truncate text-sm text-mute">{codeHint(l.item)}</div>}
-                </div>
+            <div key={l.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
+              <Link to={`/t/${other.key}/${l.item.id}`} className="min-w-0 flex-1">
+                <LinkedItem item={l.item} />
               </Link>
-              {rel.has_qty &&
-                (canEdit ? (
-                  <Stepper value={l.qty ?? 0} onChange={(v) => changeQty(l, v, side)} label={`quantity of ${displayName(l.item)}`} />
-                ) : (
-                  <span className="text-lg font-extrabold whitespace-nowrap">× {l.qty ?? 0}</span>
-                ))}
-              {canEdit && (
-                <button
-                  type="button"
-                  aria-label={`Remove ${displayName(l.item)}`}
-                  onClick={() => void run('Removing…', () => removeLink(l.id))}
-                  className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white"
-                >
-                  <IconX />
-                </button>
+              {(canEdit || rel.has_qty) && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {rel.has_qty && (canEdit ? (
+                    <Stepper value={l.qty} onChange={(v) => changeQty(l, v, side)} label={`quantity of ${displayName(l.item)}`} />
+                  ) : (
+                    <span className="text-lg font-extrabold">{l.qty === null ? 'Unknown' : `× ${l.qty}`}</span>
+                  ))}
+                  {canEdit && <Unlink item={l.item} onConfirm={() => void run('Removing…', () => removeLink(l.id))} />}
+                </div>
               )}
             </div>
           ))}

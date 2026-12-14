@@ -520,7 +520,7 @@ export function planImport(src: Sources, s: StructureLike, items: Item[], links:
   }
 
   // Link rows (e.g. Components per program, or pasted rows).
-  const seenPair = new Map<string, PlanLink>()
+  const pairs = new Map<string, PlanLink[]>()
   for (const l of src.links) {
     const P = s.types.find((t) => t.id === l.rel.parent_type_id)!
     const C = s.types.find((t) => t.id === l.rel.child_type_id)!
@@ -539,11 +539,7 @@ export function planImport(src: Sources, s: StructureLike, items: Item[], links:
     } else if (l.rel.has_qty && l.parent && l.child) warnings.push('Quantity is missing.')
     const endKey = (e: End | null, text: string) => (!e ? `t:${lower(text)}` : 'item' in e ? e.item.id : e.rec.match?.id ?? `new:${lower(e.rec.name)}`)
     const pairKey = `${l.rel.id}|${endKey(pe.end, l.parent)}|${endKey(ce.end, l.child)}`
-    const earlier = seenPair.get(pairKey)
-    if (earlier && l.parent && l.child) {
-      if (earlier.qty !== qty) problems.push(`Same pair as row ${earlier.line}, with a different quantity.`)
-      else continue // pasted lists often repeat a line; the same line twice changes nothing
-    }
+    const group = pairs.get(pairKey) ?? []
     const pid = idOf(pe.end)
     const cid = idOf(ce.end)
     const existing = pid && cid ? links.find((x) => x.relation_type_id === l.rel.id && x.parent_id === pid && x.child_id === cid) : undefined
@@ -569,8 +565,20 @@ export function planImport(src: Sources, s: StructureLike, items: Item[], links:
       problems,
       warnings,
     }
-    plan.links.push(link)
-    if (!earlier) seenPair.set(pairKey, link)
+    group.push(link)
+    pairs.set(pairKey, group)
+  }
+
+  // Group first so 5, 5, 7 holds all three rows, in any order.
+  for (const group of pairs.values()) {
+    const first = group[0]
+    if (group.some((l) => l.qty !== first.qty)) {
+      for (const link of group) link.problems.push('This pair has different quantities. Keep one row.')
+    } else if (group.every((l) => !l.problems.length)) {
+      plan.links.push(first)
+      continue
+    }
+    plan.links.push(...group)
   }
 
   return plan

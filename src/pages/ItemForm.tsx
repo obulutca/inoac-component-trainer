@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { IconBack, IconX } from '../components/icons'
+import { LinkedItem, Unlink } from '../components/LinkedItem'
 import { PhotoInput } from '../components/PhotoInput'
 import { Thumb } from '../components/Thumb'
 import { Button, Chip, Confirm, ErrorBox, Field, Loading, Stepper, TextInput } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { codeHint, createItem, displayName, errorText, getItem, listItems, parentLinks, removeLink, setLink, updateItem } from '../lib/data'
+import { createItem, displayName, errorText, getItem, listItems, parentLinks, removeLink, setLink, updateItem } from '../lib/data'
 import { prepareImage, type PreparedImage } from '../lib/image'
 import { deletePhoto, uploadPhoto } from '../lib/photos'
 import { useStructure } from '../lib/structure'
 import type { FieldDef, Item, Photo } from '../lib/types'
 
 /** relationId -> parentId -> qty */
-type Selection = Record<string, Record<string, number>>
+type Selection = Record<string, Record<string, number | null>>
 /** relationId -> parentId -> link as stored */
-type Stored = Record<string, Record<string, { linkId: string; qty: number }>>
+type Stored = Record<string, Record<string, { linkId: string; qty: number | null }>>
 
 function FieldInput({ field, value, onChange }: { field: FieldDef; value: unknown; onChange: (v: unknown) => void }) {
   const id = `f-${field.key}`
@@ -112,8 +113,8 @@ export function ItemForm() {
             setData(it.data ?? {})
           }
           for (const l of links) {
-            sel[l.relation_type_id] = { ...(sel[l.relation_type_id] ?? {}), [l.parent_id]: l.qty ?? 1 }
-            st[l.relation_type_id] = { ...(st[l.relation_type_id] ?? {}), [l.parent_id]: { linkId: l.id, qty: l.qty ?? 1 } }
+            sel[l.relation_type_id] = { ...(sel[l.relation_type_id] ?? {}), [l.parent_id]: l.qty }
+            st[l.relation_type_id] = { ...(st[l.relation_type_id] ?? {}), [l.parent_id]: { linkId: l.id, qty: l.qty } }
           }
         } else {
           const parent = params.get('parent')
@@ -336,18 +337,12 @@ export function ItemForm() {
           <section key={rel.id} className="flex flex-col gap-2">
             <div className="text-sm font-bold">{rel.has_qty ? `Used on ${parentType.label_plural.toLowerCase()}` : parentType.label}</div>
             {chosenItems.map((p) => (
-              <div key={p.id} className="flex min-h-14 items-center gap-3 rounded-2xl bg-panel py-1 pr-1 pl-2">
-                <span className="max-w-[60%] truncate rounded-full bg-white px-3 py-1.5 font-extrabold text-ground">{displayName(p)}</span>
-                <span className="min-w-0 flex-1 truncate text-sm text-mute">{codeHint(p)}</span>
-                {rel.has_qty && <Stepper value={chosen[p.id]} onChange={(v) => setQty(rel.id, p.id, v)} label={`quantity on ${displayName(p)}`} />}
-                <button
-                  type="button"
-                  aria-label={`Remove ${displayName(p)}`}
-                  onClick={() => toggleParent(rel.id, p.id)}
-                  className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white"
-                >
-                  <IconX />
-                </button>
+              <div key={p.id} className="flex flex-col gap-2 rounded-2xl bg-panel p-3 sm:flex-row sm:items-center">
+                <LinkedItem item={p} />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {rel.has_qty && <Stepper value={chosen[p.id]} onChange={(v) => setQty(rel.id, p.id, v)} label={`quantity on ${displayName(p)}`} />}
+                  <Unlink item={p} onConfirm={() => toggleParent(rel.id, p.id)} />
+                </div>
               </div>
             ))}
             {all.length === 0 && (

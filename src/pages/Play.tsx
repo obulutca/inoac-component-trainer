@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { IconCheck, IconX } from '../components/icons'
 import { Logo } from '../components/Logo'
@@ -81,8 +81,11 @@ export function Play() {
   const [leaving, setLeaving] = useState(false)
   const [left, setLeft] = useState(t * 1000)
   const [save, setSave] = useState<SaveState>({ status: 'off' })
-  const deadline = useRef(0)
+  const questionBox = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState<Question | null>(null)
   const shownAt = useRef(0)
+  const elapsed = useRef(0)
+  const advanceLeft = useRef(450)
   const startedAt = useRef(new Date().toISOString())
 
   useEffect(() => {
@@ -116,28 +119,62 @@ export function Play() {
 
   const q = round?.[index]
 
-  // New question: restart the clock and fetch the next question's photos.
-  useEffect(() => {
+  // Only the subject and photo options are shown. Text options need no downloads.
+  const settled = useMemo(() => {
+    const pending = new Set(['transition'])
+    if (q?.subject?.photos[0]) pending.add(q.subject.photos[0].path)
+    if (q?.layout === 'photos') {
+      for (const option of q.options) {
+        const photo = option.item?.photos[0]
+        if (photo) pending.add(photo.thumb_path ?? photo.path)
+      }
+    }
+    return (path: string) => {
+      if (q && pending.delete(path) && !pending.size) setReady(q)
+    }
+  }, [q])
+
+  useLayoutEffect(() => {
     if (!round || !q) return
-    deadline.current = Date.now() + t * 1000
-    shownAt.current = Date.now()
+    elapsed.current = 0
+    advanceLeft.current = 450
     setLeft(t * 1000)
     preload(round[index + 1])
-  }, [round, q, index, t])
+    let active = true
+    const animations = questionBox.current?.getAnimations?.() ?? []
+    void Promise.allSettled(animations.map((a) => a.finished)).then(() => {
+      if (active) settled('transition')
+    })
+    // A stalled image or signing request must not block the round forever.
+    const fallback = window.setTimeout(() => setReady(q), 8000)
+    return () => {
+      active = false
+      window.clearTimeout(fallback)
+    }
+  }, [round, q, index, t, settled])
+
+  const running = !!q && ready === q && !leaving && !finished && !result
+  useLayoutEffect(() => {
+    if (!running) return
+    shownAt.current = performance.now() - elapsed.current
+    return () => {
+      elapsed.current = performance.now() - shownAt.current
+    }
+  }, [running])
 
   const answer = useCallback(
     (key: string | null) => {
-      if (!q || result) return
+      if (!q || !running) return
       const right = key === q.correct
       const r = { picked: key, right }
       setResult(r)
-      setAnswers((a) => [...a, { ...r, q, ms: Date.now() - shownAt.current }])
+      setAnswers((a) => [...a, { ...r, q, ms: performance.now() - shownAt.current }])
       setStreak((v) => (right ? v + 1 : 0))
       if (right) setBestStreak((b) => Math.max(b, streak + 1))
       // In an exam the phone must not give the answer away.
       if (!right && !exam) navigator.vibrate?.([60, 40, 60])
     },
-    [q, result, streak, exam],
+    [q, running, streak, exam],
   )
 
   /** Saves the finished round for the operator (exams always; practice only when an operator was named). */
@@ -171,15 +208,15 @@ export function Play() {
   )
 
   // Timer: when it runs out the question counts as missed.
-  useEffect(() => {
-    if (!q || result || t === 0) return
+  useLayoutEffect(() => {
+    if (!running || t === 0) return
     const id = window.setInterval(() => {
-      const ms = Math.max(0, deadline.current - Date.now())
+      const ms = Math.max(0, t * 1000 - (performance.now() - shownAt.current))
       setLeft(ms)
       if (ms === 0) answer(null)
     }, 100)
     return () => window.clearInterval(id)
-  }, [q, result, t, answer])
+  }, [running, t, answer])
 
   const next = useCallback(() => {
     if (!round) return
@@ -195,11 +232,15 @@ export function Play() {
   }, [round, index, operator, store, answers])
 
   // Exam: no feedback, so move on by itself a moment after the answer.
-  useEffect(() => {
-    if (!exam || !result) return
-    const id = window.setTimeout(next, 450)
-    return () => window.clearTimeout(id)
-  }, [exam, result, next])
+  useLayoutEffect(() => {
+    if (!exam || !result || leaving || finished) return
+    const start = performance.now()
+    const id = window.setTimeout(next, advanceLeft.current)
+    return () => {
+      window.clearTimeout(id)
+      advanceLeft.current = Math.max(0, advanceLeft.current - (performance.now() - start))
+    }
+  }, [exam, result, leaving, finished, next])
 
   // Keyboard on PC: 1-4 (or T / F) to answer, Enter or Space for the next question.
   useEffect(() => {
@@ -207,7 +248,7 @@ export function Play() {
       if (!q || finished || leaving || e.metaKey || e.ctrlKey || e.altKey) return
       if (!result) {
         const i = Number(e.key) - 1
-        if (i >= 0 && i < q.options.length) answer(q.options[i].key)
+        if (q.layout !== 'numbers' && i >= 0 && i < q.options.length) answer(q.options[i].key)
         if (q.layout === 'truefalse' && (e.key === 't' || e.key === 'f')) answer(e.key === 't' ? 'true' : 'false')
       } else if (!exam && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault()
@@ -280,7 +321,7 @@ export function Play() {
 
   return (
     <div className="min-h-[100dvh]">
-      <div className={`pt-safe mx-auto flex w-full max-w-3xl flex-col px-4 ${result && !exam ? 'pb-80' : 'pb-10'}`}>
+      <div inert={leaving} className={`${leaving ? 'invisible' : ''} pt-safe mx-auto flex w-full max-w-3xl flex-col px-4 ${result && !exam ? 'pb-80' : 'pb-10'}`}>
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2">
           <button
@@ -327,7 +368,7 @@ export function Play() {
         </div>
 
         {/* Question */}
-        <div key={q.id} className="ct-in">
+        <div ref={questionBox} key={q.id} className="ct-in">
           {q.statement ? (
             <>
               <div className="mt-4 text-sm font-extrabold tracking-wide text-sun-soft uppercase">{q.title}</div>
@@ -343,6 +384,7 @@ export function Play() {
             <div className="mb-4 overflow-hidden rounded-3xl bg-white">
               <Thumb
                 photo={q.subject.photos[0]}
+                onSettled={settled}
                 large
                 className={`w-full rounded-none ${q.layout === 'photos' ? 'h-[22vh] max-h-52 min-h-32' : 'h-[30vh] max-h-72 min-h-40'}`}
               />
@@ -357,17 +399,19 @@ export function Play() {
             </div>
           )}
 
-          <Answers q={q} result={result} hideTruth={exam} onPick={answer} />
+          <fieldset disabled={!running} className="min-w-0">
+            <Answers q={q} result={result} hideTruth={exam} onPick={answer} onSettled={settled} />
+          </fieldset>
 
           {!result && (
             <p className="mt-5 text-center font-medium text-[#dfe4ff]">
-              {timed ? 'Tap an answer before the bar runs out.' : 'Tap an answer.'}
+              {!running ? 'Getting ready…' : timed ? 'Tap an answer before the bar runs out.' : 'Tap an answer.'}
             </p>
           )}
         </div>
       </div>
 
-      {result && !exam && <Feedback q={q} result={result} last={index + 1 >= round.length} onNext={next} />}
+      {result && !exam && !leaving && <Feedback q={q} result={result} last={index + 1 >= round.length} onNext={next} />}
 
       {leaving && (
         <Confirm
@@ -390,11 +434,13 @@ function Answers({
   q,
   result,
   hideTruth,
+  onSettled,
   onPick,
 }: {
   q: Question
   result: Result | null
   hideTruth: boolean
+  onSettled: (path: string) => void
   onPick: (key: string) => void
 }) {
   return (
@@ -406,7 +452,7 @@ function Answers({
       aria-label="Answers"
     >
       {q.options.map((o, i) => (
-        <AnswerTile key={o.key} q={q} o={o} i={i} result={result} hideTruth={hideTruth} onPick={onPick} />
+        <AnswerTile key={o.key} q={q} o={o} i={i} result={result} hideTruth={hideTruth} onPick={onPick} onSettled={onSettled} />
       ))}
     </div>
   )
@@ -418,6 +464,7 @@ function AnswerTile({
   i,
   result,
   hideTruth,
+  onSettled,
   onPick,
 }: {
   q: Question
@@ -425,6 +472,7 @@ function AnswerTile({
   i: number
   result: Result | null
   hideTruth: boolean
+  onSettled: (path: string) => void
   onPick: (key: string) => void
 }) {
   const isRight = o.key === q.correct
@@ -461,7 +509,7 @@ function AnswerTile({
       <button type="button" disabled={!!result} onClick={() => onPick(o.key)} aria-label={label} className={`${common} flex-col gap-1.5 p-2`}>
         {badge}
         <div className="relative">
-          <Thumb photo={o.item?.photos[0]} className="h-24 w-full sm:h-36" />
+          <Thumb photo={o.item?.photos[0]} onSettled={onSettled} className="h-24 w-full sm:h-36" />
           <span className={`absolute top-1 left-2 text-[15px] font-extrabold ${tile.num}`}>{i + 1}</span>
         </div>
         <span className="px-1 text-lg leading-tight font-extrabold [overflow-wrap:anywhere] sm:text-xl">{o.label}</span>
@@ -655,7 +703,7 @@ function SaveLine({ save, onRetry }: { save: SaveState; onRetry: () => void }) {
     )
   return (
     <div className="mt-2 flex w-full flex-col items-center gap-2 text-left">
-      <ErrorBox>The result is not saved yet. {save.message}</ErrorBox>
+      <ErrorBox>Not saved yet. {save.message}</ErrorBox>
       <Button variant="azure" onClick={onRetry}>
         Try again
       </Button>

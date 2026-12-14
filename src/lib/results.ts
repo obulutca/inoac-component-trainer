@@ -90,7 +90,16 @@ export async function saveAttempt(input: {
     },
   })
   if (error) throw error
-  return data as SavedAttempt
+  const saved = data as SavedAttempt | null
+  if (!saved || typeof saved.id !== 'string' || !saved.id.trim() ||
+      saved.total !== input.answers.length || saved.correct !== input.answers.filter((x) => x.is_right).length ||
+      (input.mode === 'exam'
+        ? typeof saved.pass_mark !== 'number' || !Number.isInteger(saved.pass_mark) || saved.pass_mark < 1 ||
+          saved.pass_mark > 100 || saved.passed !== (saved.correct * 100 >= saved.pass_mark * saved.total)
+        : saved.pass_mark !== null || saved.passed !== null)) {
+    throw new Error('Could not confirm the save.')
+  }
+  return saved
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +188,13 @@ export async function deleteAttempt(id: string): Promise<void> {
 export async function updateOperator(id: string, name: string, badge: string | null): Promise<void> {
   const { error } = await supabase.from('operators').update({ name: name.trim(), badge: badge?.trim() || null }).eq('id', id)
   if (error) throw error
+}
+
+export async function countOperatorResults(id: string): Promise<number> {
+  const { count, error } = await supabase.from('attempts').select('id', { count: 'exact', head: true }).eq('operator_id', id)
+  if (error) throw error
+  if (count == null) throw new Error('Could not count saved results.')
+  return count
 }
 
 export async function deleteOperator(id: string): Promise<void> {

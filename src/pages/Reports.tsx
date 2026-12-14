@@ -5,6 +5,7 @@ import { Thumb } from '../components/Thumb'
 import { Button, Chip, Confirm, ErrorBox, Field, Loading, Modal, PageHeader, TextInput } from '../components/ui'
 import { addSimilar, errorText, loadAllForQuiz } from '../lib/data'
 import {
+  countOperatorResults,
   deleteAttempt,
   deleteOperator,
   loadReport,
@@ -218,7 +219,11 @@ export function Reports() {
         operators={report.operators}
         attempts={report.attempts}
         onEdit={setEditing}
-        onDelete={(op) => setRemoving({ op, n: report.attempts.filter((a) => a.operator_id === op.id).length })}
+        busy={busy}
+        onDelete={(op) => void run(async () => {
+          const n = await countOperatorResults(op.id)
+          setRemoving({ op, n })
+        })}
       />
 
       {open && (
@@ -257,8 +262,8 @@ export function Reports() {
           title={`Delete ${operatorLabel(removing.op)}?`}
           body={
             removing.n
-              ? `Their ${removing.n} saved ${removing.n === 1 ? 'result is' : 'results are'} deleted too. This cannot be undone.`
-              : 'They have no saved results. This cannot be undone.'
+              ? `Across all dates, their ${removing.n} saved ${removing.n === 1 ? 'result is' : 'results are'} deleted too. This cannot be undone.`
+              : 'They have no saved results across all dates. This cannot be undone.'
           }
           confirmLabel="Delete"
           busy={busy}
@@ -688,11 +693,13 @@ function AttemptDialog({
 function Operators({
   operators,
   attempts,
+  busy,
   onEdit,
   onDelete,
 }: {
   operators: Operator[]
   attempts: Attempt[]
+  busy: boolean
   onEdit: (o: Operator) => void
   onDelete: (o: Operator) => void
 }) {
@@ -720,8 +727,9 @@ function Operators({
                 <button
                   type="button"
                   aria-label={`Delete ${o.name}`}
+                  disabled={busy}
                   onClick={() => onDelete(o)}
-                  className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white"
+                  className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-mute hover:bg-panel2 hover:text-white disabled:opacity-50"
                 >
                   <IconTrash size={18} />
                 </button>
