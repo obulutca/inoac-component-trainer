@@ -15,9 +15,9 @@ export const profiles: Row[] = [
 ]
 
 export const entity_types: Row[] = [
-  { id: 'T1', key: 'customers', label: 'Customer', label_plural: 'Customers', code_label: 'Customer code', sort: 1 },
-  { id: 'T2', key: 'program', label: 'Program', label_plural: 'Programs', code_label: 'Program code', sort: 2 },
-  { id: 'T3', key: 'component', label: 'Component', label_plural: 'Components', code_label: 'Part number', sort: 3 },
+  { id: 'T1', key: 'customers', label: 'Customer', label_plural: 'Customers', code_label: 'Customer code', quiz_names: true, sort: 1 },
+  { id: 'T2', key: 'program', label: 'Program', label_plural: 'Programs', code_label: 'Program code', quiz_names: true, sort: 2 },
+  { id: 'T3', key: 'component', label: 'Component', label_plural: 'Components', code_label: 'Part number', quiz_names: false, sort: 3 },
 ]
 
 export const field_defs: Row[] = [
@@ -62,10 +62,10 @@ export const items: Row[] = [
   item('p6', 'T2', '428 Spoiler', 'P428', { kind: 'Spoiler' }, 'needs_check'),
   item('k1', 'T3', 'M6 Stud', '90001-A', { kind: 'Stud', colour: 'Zinc' }),
   item('k2', 'T3', 'M6 Stud long', '90001-B', { kind: 'Stud', colour: 'Zinc' }),
-  item('k3', 'T3', 'W-Clip', '90120', { kind: 'Clip', colour: 'Black' }),
+  item('k3', 'T3', 'White Clip - 910B', '90120', { kind: 'Clip', colour: 'White' }),
   item('k4', 'T3', 'Push nut', '90230', { kind: 'Nut' }),
   item('k5', 'T3', 'U-nut', '90231', { kind: 'Nut' }),
-  item('k6', 'T3', 'Retainer', '90340', { kind: 'Retainer', colour: 'White' }),
+  item('k6', 'T3', 'White Clip - 220D', '90340', { kind: 'Clip', colour: 'White' }),
   item('k7', 'T3', 'Grommet', '90450', { kind: 'Grommet', colour: 'Black' }),
   item('k8', 'T3', 'Hex nut M6', '90232', { kind: 'Nut' }),
   item('k9', 'T3', 'Foam tape 25 mm', '90560', { kind: 'Tape' }),
@@ -141,7 +141,7 @@ export const operators: Row[] = [
 ]
 
 const parentLabel: Record<string, string> = { p1: '101 Spoiler', p2: '101 Wing', p3: '204 Spoiler', p4: '315 Spoiler', p5: '315 Wing' }
-const partLabel: Record<string, string> = { k1: 'M6 Stud', k2: 'M6 Stud long', k3: 'W-Clip', k4: 'Push nut', k5: 'U-nut', k6: 'Retainer', k7: 'Grommet', k8: 'Hex nut M6', k9: 'Foam tape 25 mm' }
+const partLabel = Object.fromEntries(items.filter((i) => i.type_id === 'T3').map((i) => [String(i.id), String(i.name)]))
 
 type Spec = [string, string, string | null, string] // parent, right part, picked part (null = no answer), kind
 const answerSets: Spec[] = [

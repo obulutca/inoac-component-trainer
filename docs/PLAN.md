@@ -32,6 +32,10 @@ Telefonda ve PC'de aynı link çalışır.
 | K-20 | Uygulamanın kendi kamerası: her fotoğraf 4:3 ve dik, ortada kılavuz. Galeri/PC fotoğrafları 4:3 kırpma ekranından geçer. Listelerde "Take photos" turu fotoğrafı eksik kayıtları sırayla gezer. (2026-12-10) |
 | K-21 | Codex (Osman'ın ChatGPT Plus'ı) yardımcı olarak kullanılır: `tools\codex-gorev.ps1`, kurallar `AGENTS.md`. Claude karar verir ve kontrol eder; Codex'e sadece kod gider, şirket verisi gitmez. (2026-12-10) |
 
+### K-22 · Sorularda adlar (2026-12-15)
+Her kayıt türünde adlar varsayılan olarak görünür. Gizlenirse operatör yalnızca fotoğrafı görür. Fotoğrafsız kayıtlar sorulmaz.
+Ofis ve Excel için benzersiz adlar korunur. Örneğin “White Clip - 910B” adı kayıtlarda ve raporlarda kalır.
+
 ## Fazlar
 | Faz | İçerik | Durum / hedef |
 |---|---|---|

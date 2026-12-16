@@ -121,6 +121,7 @@ export function StructureEditor() {
                   <div className="text-lg font-extrabold [overflow-wrap:anywhere]">{t.label_plural}</div>
                   <div className="text-sm text-mute">
                     One is a {t.label.toLowerCase()}
+                    {t.quiz_names === false && ' · Photos only in questions'}
                     {counts[t.id] !== undefined && ` · ${counts[t.id]} ${counts[t.id] === 1 ? 'record' : 'records'}`}
                   </div>
                 </div>
@@ -135,7 +136,7 @@ export function StructureEditor() {
                   >
                     <IconDown size={18} />
                   </IconBtn>
-                  <IconBtn label={`Rename ${t.label_plural}`} disabled={busy} onClick={() => setDialog({ kind: 'type', type: t })}>
+                  <IconBtn label={`Edit ${t.label_plural}`} disabled={busy} onClick={() => setDialog({ kind: 'type', type: t })}>
                     <IconEdit size={18} />
                   </IconBtn>
                   <IconBtn label={`Delete ${t.label_plural}`} disabled={busy} onClick={() => void askDeleteType(t)}>
@@ -372,11 +373,12 @@ function TypeDialog({
   const [one, setOne] = useState(type?.label ?? '')
   const [many, setMany] = useState(type?.label_plural ?? '')
   const [code, setCode] = useState(type?.code_label ?? '')
+  const [quizNames, setQuizNames] = useState(type?.quiz_names ?? true)
   const [touched, setTouched] = useState({ many: !!type, code: !!type })
   const [problem, setProblem] = useState<string | null>(null)
 
   function save() {
-    const input = { label: one.trim(), label_plural: many.trim(), code_label: code.trim() }
+    const input = { label: one.trim(), label_plural: many.trim(), code_label: code.trim(), quiz_names: quizNames }
     if (!input.label || !input.label_plural || !input.code_label) return setProblem('Fill in all three.')
     const clash = types.find((t) => t.id !== type?.id && t.label_plural.toLowerCase() === input.label_plural.toLowerCase())
     if (clash) return setProblem(`There is already a kind called ${clash.label_plural}.`)
@@ -384,7 +386,7 @@ function TypeDialog({
   }
 
   return (
-    <Modal title={type ? `Rename ${type.label_plural}` : 'Add a kind of record'} onClose={onClose}>
+    <Modal title={type ? `Edit ${type.label_plural}` : 'Add a kind of record'} onClose={onClose}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -428,6 +430,14 @@ function TypeDialog({
             }}
           />
         </Field>
+        <fieldset className="grid gap-2">
+          <legend className="mb-2 font-bold">Names in questions</legend>
+          <div className="flex gap-2">
+            <Chip selected={quizNames} onClick={() => setQuizNames(true)}>Show</Chip>
+            <Chip selected={!quizNames} onClick={() => setQuizNames(false)}>Hide</Chip>
+          </div>
+          <p className="text-sm text-mute">Hide when names are only for the office, e.g. White Clip - 910B. Operators then see photos only.</p>
+        </fieldset>
         {problem && <ErrorBox>{problem}</ErrorBox>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>

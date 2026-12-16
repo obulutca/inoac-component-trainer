@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { OperatorField } from '../components/OperatorField'
+import { Thumb } from '../components/Thumb'
 import { IconAlert, IconPlay } from '../components/icons'
 import { Chip, ErrorBox, Loading, PageHeader } from '../components/ui'
 import { errorText, loadAllForQuiz } from '../lib/data'
@@ -155,7 +156,12 @@ function RoundStart({ mode }: { mode: Mode }) {
               <Chip selected={scope.length === 0} onClick={() => setChoice((c) => ({ ...c, scope: [] }))}>
                 All
               </Chip>
-              {all.parents.map((p) => (
+              {all.parents.map((p, i) => data.photoOnly.has(p.type_id) ? (
+                <button key={p.id} type="button" aria-label={`Photo ${i + 1}`} aria-pressed={scope.includes(p.id)}
+                  onClick={() => toggle(p.id)} className={`rounded-2xl border-4 ${scope.includes(p.id) ? 'border-azure' : 'border-line'}`}>
+                  <Thumb photo={p.photos[0]} className="h-16 w-24" />
+                </button>
+              ) : (
                 <Chip key={p.id} selected={scope.includes(p.id)} onClick={() => toggle(p.id)}>
                   {codeOf(p)}
                 </Chip>
@@ -210,8 +216,7 @@ function RoundStart({ mode }: { mode: Mode }) {
 
       {all && possible === 0 && (
         <Notice>
-          Not enough verified records to make questions yet. {m.title} needs at least one verified {all.parentLabel.toLowerCase()}{' '}
-          with {all.childLabel.toLowerCase()} on it, and at least four verified {all.childLabel.toLowerCase()} in total.
+          Not enough verified records to make questions yet. Check the links and add missing photos.
         </Notice>
       )}
       {all && possible > 0 && possible < choice.count && (

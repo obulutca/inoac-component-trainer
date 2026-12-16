@@ -16,6 +16,7 @@ export interface EntityType {
   label: string
   label_plural: string
   code_label: string
+  quiz_names: boolean
   sort: number
 }
 

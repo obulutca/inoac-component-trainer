@@ -11,6 +11,7 @@ export type OptionLayout = 'photos' | 'text' | 'numbers' | 'truefalse'
 export interface Option {
   key: string
   label: string
+  photoOnly?: boolean
   sub?: string
   item?: Item
 }
@@ -21,6 +22,9 @@ export interface Question {
   title: string
   /** The program (parent) the question is about, shown as a chip. */
   parent?: Item
+  hideParentLabel?: boolean
+  /** Office wording for the saved result only. */
+  officeQuestion?: string
   /** The part (or other record) shown big above the answers. */
   subject?: Item
   /** Hide the subject's code and name (when naming it is the question). */
@@ -35,6 +39,7 @@ export interface Question {
 }
 
 export interface QuizData {
+  photoOnly: Set<string>
   types: EntityType[]
   fields: FieldDef[]
   relations: RelationType[]
@@ -68,7 +73,11 @@ export function prepareQuizData(
   allLinks: Link[],
   pairs: Similar[] = [],
 ): QuizData {
-  const items = new Map(allItems.filter((i) => i.status === 'verified').map((i) => [i.id, i]))
+  const photoOnly = new Set(types.filter((t) => t.quiz_names === false).map((t) => t.id))
+  // Filter before building links, distractors and readiness counts.
+  const items = new Map(allItems
+    .filter((i) => i.status === 'verified' && (!photoOnly.has(i.type_id) || !!i.photos[0]?.path))
+    .map((i) => [i.id, i]))
   const links = allLinks.filter((l) => items.has(l.parent_id) && items.has(l.child_id))
   const similar = new Map<string, Map<string, string | null>>()
   for (const p of pairs) {
@@ -81,11 +90,13 @@ export function prepareQuizData(
       similar.get(x)!.set(y, p.note?.trim() || null)
     }
   }
-  return { types, fields, relations, items, links, similar }
+  return { types, fields, relations, items, links, similar, photoOnly }
 }
 
 /** "W18 and W20 look alike. W20 has longer legs." when the two are a known pair, else null. */
 export function lookAlikeTip(data: QuizData, a: Item, b: Item): string | null {
+  // Free-text notes can contain office labels too.
+  if (data.photoOnly.has(a.type_id) || data.photoOnly.has(b.type_id)) return null
   const pair = data.similar.get(a.id)
   if (!pair?.has(b.id)) return null
   const note = pair.get(b.id)
@@ -136,6 +147,17 @@ function listText(codes: string[]): string {
 
 /** A view of one relation type: who holds what, limited to the chosen scope. */
 class RelationView {
+  get hideParent() { return this.parentType.quiz_names === false }
+  get hideChild() { return this.childType.quiz_names === false }
+
+  parentName(parent: Item): string {
+    return this.hideParent ? `this ${lower(this.parentType.label)}` : codeOf(parent)
+  }
+
+  partName(child: Item): string {
+    return this.hideChild ? 'This part' : codeOf(child)
+  }
+
   readonly parentType: EntityType
   readonly childType: EntityType
   readonly rel: RelationType
@@ -204,13 +226,16 @@ class RelationView {
 
   /** Up to n records from the pool, most look-alike to the target first (random among equals). */
   lookAlikes(pool: Item[], target: Item, n: number): Item[] {
-    const seen = new Set([codeOf(target).toLowerCase()])
+    const identity = (item: Item) => this.data.photoOnly.has(item.type_id)
+      ? item.photos[0].thumb_path ?? item.photos[0].path
+      : codeOf(item).toLowerCase()
+    const seen = new Set([identity(target)])
     const ranked = shuffle(pool)
       .map((item) => ({ item, s: this.similarity(item, target) }))
       .sort((x, y) => y.s - x.s)
     const out: Item[] = []
     for (const { item } of ranked) {
-      const label = codeOf(item).toLowerCase()
+      const label = identity(item)
       if (seen.has(label)) continue // two records with the same label would make an unfair question
       seen.add(label)
       out.push(item)
@@ -224,7 +249,8 @@ function qtyText(qty: number | null | undefined): string {
   return qty && qty > 0 ? ` (${qty} pcs)` : ''
 }
 
-function itemOption(item: Item): Option {
+function itemOption(item: Item, photoOnly: boolean): Option {
+  if (photoOnly) return { key: item.id, label: '', photoOnly: true, item }
   const code = item.code?.trim()
   return { key: item.id, label: codeOf(item), sub: code && code.toLowerCase() !== codeOf(item).toLowerCase() ? code : undefined, item }
 }
@@ -245,18 +271,21 @@ const makers: Record<QuestionKind, Maker> = {
     return {
       id: `pp:${parent.id}:${right.id}`,
       kind: 'part_on_parent',
-      title: `Which ${lower(v.childType.label)} is on ${codeOf(parent)}?`,
+      title: `Which ${lower(v.childType.label)} is on ${v.parentName(parent)}?`,
+      officeQuestion: `Which ${lower(v.childType.label)} is on ${codeOf(parent)}?`,
       parent,
+      hideParentLabel: v.hideParent,
       layout: 'photos',
-      options: shuffle([right, ...wrong]).map(itemOption),
+      options: shuffle([right, ...wrong]).map((item) => itemOption(item, v.hideChild)),
       correct: right.id,
-      explain: `${codeAndName(right)} goes on ${codeOf(parent)}${qtyText(link.qty)}.`,
-      tips: tipsFor(v.data, right, wrong),
+      explain: `${v.hideChild ? 'This part' : codeAndName(right)} goes on ${v.parentName(parent)}${qtyText(link.qty)}.`,
+      tips: v.hideParent ? undefined : tipsFor(v.data, right, wrong),
     }
   },
 
   /** Photo shown -> which part is this? (names) */
   identify(v) {
+    if (v.hideChild) return null
     const right = pick(v.scopedChildren().filter((c) => c.photos.length > 0))
     if (!right) return null
     // Never offer a part that has the very same picture: the photo could not tell them apart.
@@ -274,7 +303,7 @@ const makers: Record<QuestionKind, Maker> = {
       subject: right,
       hideSubjectLabel: true,
       layout: 'text',
-      options: shuffle([right, ...wrong]).map(itemOption),
+      options: shuffle([right, ...wrong]).map((item) => itemOption(item, false)),
       correct: right.id,
       explain: `This is ${codeAndName(right)}.`,
       tips: tipsFor(v.data, right, wrong),
@@ -296,20 +325,22 @@ const makers: Record<QuestionKind, Maker> = {
       3,
     )
     if (wrong.length < 1) return null
-    const allUsers = v.allParents.filter((p) => users.has(p.id)).map(codeOf)
+    const allUsers = v.hideParent ? [] : v.allParents.filter((p) => users.has(p.id)).map(codeOf)
     return {
       id: `wp:${child.id}:${right.id}`,
       kind: 'which_parent',
-      title: `Which ${lower(v.parentType.label)} uses this ${lower(v.childType.label)}?`,
+      title: `Which ${lower(v.parentType.label)} uses this ${v.hideChild ? 'part' : lower(v.childType.label)}?`,
+      officeQuestion: v.hideChild ? `Which ${lower(v.parentType.label)} uses ${codeOf(child)}?` : undefined,
       subject: child,
+      hideSubjectLabel: v.hideChild,
       layout: 'photos',
-      options: shuffle([right, ...wrong]).map(itemOption),
+      options: shuffle([right, ...wrong]).map((item) => itemOption(item, v.hideParent)),
       correct: right.id,
-      tips: tipsFor(v.data, right, wrong),
+      tips: v.hideChild ? undefined : tipsFor(v.data, right, wrong),
       explain:
         allUsers.length > 1
-          ? `${codeOf(child)} goes on ${listText(allUsers)}.`
-          : `${codeOf(child)} goes on ${codeOf(right)}${qtyText(v.link(right.id, child.id)?.qty)}.`,
+          ? `${v.partName(child)} goes on ${listText(allUsers)}.`
+          : `${v.partName(child)} goes on ${v.parentName(right)}${qtyText(v.link(right.id, child.id)?.qty)}.`,
     }
   },
 
@@ -331,8 +362,8 @@ const makers: Record<QuestionKind, Maker> = {
       child = anchor ? v.lookAlikes(pool, anchor, 1)[0] : pick(pool)
     }
     if (!child) return null
-    const elsewhere = v.allParents.filter((p) => v.link(p.id, child!.id)).map(codeOf)
-    const twin = truth
+    const elsewhere = v.hideParent ? [] : v.allParents.filter((p) => v.link(p.id, child!.id)).map(codeOf)
+    const twin = truth || v.hideChild || v.hideParent
       ? undefined
       : onParent.map((l) => v.get(l.child_id)).find((c) => c && v.data.similar.get(child!.id)?.has(c.id))
     const twinTip = twin ? ` ${lookAlikeTip(v.data, child, twin)} ${codeOf(twin)} is the one on ${codeOf(parent)}.` : ''
@@ -342,7 +373,10 @@ const makers: Record<QuestionKind, Maker> = {
       title: 'True or false?',
       parent,
       subject: child,
-      statement: `${codeOf(child)} goes on ${codeOf(parent)}.`,
+      hideSubjectLabel: v.hideChild,
+      hideParentLabel: v.hideParent,
+      statement: `${v.partName(child)} goes on ${v.parentName(parent)}.`,
+      officeQuestion: `${codeOf(child)} goes on ${codeOf(parent)}.`,
       layout: 'truefalse',
       options: [
         { key: 'true', label: 'True' },
@@ -350,8 +384,8 @@ const makers: Record<QuestionKind, Maker> = {
       ],
       correct: truth ? 'true' : 'false',
       explain: truth
-        ? `Yes. ${codeOf(child)} goes on ${codeOf(parent)}${qtyText(v.link(parent.id, child.id)?.qty)}.`
-        : `No. ${codeOf(child)} is not on ${codeOf(parent)}.${elsewhere.length ? ` It goes on ${listText(elsewhere)}.` : ''}${twinTip}`,
+        ? `Yes. ${v.partName(child)} goes on ${v.parentName(parent)}${qtyText(v.link(parent.id, child.id)?.qty)}.`
+        : `No. ${v.partName(child)} is not on ${v.parentName(parent)}.${elsewhere.length ? ` It goes on ${listText(elsewhere)}.` : ''}${twinTip}`,
     }
   },
 
@@ -370,25 +404,30 @@ const makers: Record<QuestionKind, Maker> = {
     return {
       id: `q:${link.id}`,
       kind: 'quantity',
-      title: `How many go on ${codeOf(parent)}?`,
+      title: v.hideChild ? `How many of these go on ${v.parentName(parent)}?` : `How many go on ${v.parentName(parent)}?`,
+      officeQuestion: v.hideChild ? `How many of ${codeOf(child)} go on ${codeOf(parent)}?` : `How many go on ${codeOf(parent)}?`,
+      hideSubjectLabel: v.hideChild,
+      hideParentLabel: v.hideParent,
       parent,
       subject: child,
       layout: 'numbers',
       options: numbers.map((n) => ({ key: String(n), label: String(n) })),
       correct: String(qty),
-      explain: `${codeOf(parent)} takes ${qty} × ${codeOf(child)}.`,
+      explain: v.hideChild || v.hideParent
+        ? `${qty} ${qty === 1 ? 'goes' : 'go'} on ${v.parentName(parent)}.`
+        : `${codeOf(parent)} takes ${qty} × ${codeOf(child)}.`,
     }
   },
 }
 
-function views(data: QuizData, scope: string[]): RelationView[] {
+function views(data: QuizData, scope: string[], includeEmpty = false): RelationView[] {
   const set = new Set(scope)
   const parentTypes = new Set(data.relations.map((r) => r.parent_type_id))
   return data.relations
     .filter((r) => !parentTypes.has(r.child_type_id))
     .filter((r) => data.types.some((t) => t.id === r.parent_type_id) && data.types.some((t) => t.id === r.child_type_id))
     .map((r) => new RelationView(data, r, set))
-    .filter((v) => v.parents.length > 0)
+    .filter((v) => includeEmpty || v.parents.length > 0)
 }
 
 function pickKind(): QuestionKind {
@@ -432,7 +471,7 @@ export interface Readiness {
 }
 
 export function readiness(data: QuizData, scope: string[], most = 20): Readiness | null {
-  const vs = views(data, [])
+  const vs = views(data, [], true)
   const main = vs[0]
   if (!main) return null
   const distinct = (items: Item[]) => [...new Map(items.map((item) => [item.id, item])).values()]
@@ -456,14 +495,14 @@ export function answerRecord(q: Question, picked: string | null) {
   const subject = q.subject ?? (q.kind === 'part_on_parent' ? right?.item : undefined)
   return {
     kind: q.kind,
-    question: q.statement ?? q.title,
+    question: q.officeQuestion ?? q.statement ?? q.title,
     parent_id: parent?.id ?? null,
     subject_id: subject?.id ?? null,
     correct_id: right?.item?.id ?? null,
     picked_id: chosen?.item?.id ?? null,
     parent_label: parent ? codeOf(parent) : null,
-    correct_label: right?.label ?? null,
-    picked_label: chosen?.label ?? null,
+    correct_label: right?.item ? codeOf(right.item) : right?.label ?? null,
+    picked_label: chosen?.item ? codeOf(chosen.item) : chosen?.label ?? null,
     is_right: picked === q.correct,
   }
 }

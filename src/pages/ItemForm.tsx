@@ -315,6 +315,9 @@ export function ItemForm() {
             autoComplete="off"
             aria-required
           />
+          {t.quiz_names === false && (
+            <p className="mt-1 text-sm text-mute">For the office only. Operators see the photo, so you can write e.g. White Clip - 910B.</p>
+          )}
         </Field>
         <Field label={t.code_label} hint="(optional)" htmlFor="code">
           <TextInput id="code" value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" autoComplete="off" />

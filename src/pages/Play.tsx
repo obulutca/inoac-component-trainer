@@ -43,6 +43,7 @@ function readParams(sp: URLSearchParams) {
 function preload(q: Question | undefined) {
   if (!q) return
   const paths: string[] = []
+  if (q.hideParentLabel && q.parent?.photos[0]) paths.push(q.parent.photos[0].path)
   if (q.subject?.photos[0]) paths.push(q.subject.photos[0].path)
   for (const o of q.options) {
     const p = o.item?.photos[0]
@@ -120,9 +121,10 @@ export function Play() {
 
   const q = round?.[index]
 
-  // Only the subject and photo options are shown. Text options need no downloads.
+  // Include a photo-only parent in the timer gate.
   const settled = useMemo(() => {
     const pending = new Set(['transition'])
+    if (q?.hideParentLabel && q.parent?.photos[0]) pending.add(q.parent.photos[0].path)
     if (q?.subject?.photos[0]) pending.add(q.subject.photos[0].path)
     if (q?.layout === 'photos') {
       for (const option of q.options) {
@@ -354,14 +356,13 @@ export function Play() {
 
         {/* Program and streak */}
         <div className={`flex items-center gap-2 ${q.parent || (!exam && streak >= 2) ? 'mt-4 min-h-9' : ''}`}>
-          {q.parent && (
-            <>
-              <span className="flex h-9 items-center rounded-full bg-white px-3.5 text-lg font-extrabold text-ground">
-                {codeOf(q.parent)}
-              </span>
-              {q.parent.name && <span className="truncate text-[15px] font-medium text-[#dfe4ff]">{q.parent.name}</span>}
-            </>
-          )}
+          {q.parent && (q.hideParentLabel ? (
+            <Thumb key={q.parent.id} photo={q.parent.photos[0]} large onSettled={settled} className="h-24 w-36" />
+          ) : (
+            <span className="flex h-9 items-center rounded-full bg-white px-3.5 text-lg font-extrabold text-ground">
+              {codeOf(q.parent)}
+            </span>
+          ))}
           {!exam && streak >= 2 && (
             <span className="ml-auto flex shrink-0 items-center gap-1 text-[15px] font-bold text-sun-soft">
               <Flame /> Streak ×{streak}
@@ -504,18 +505,22 @@ function AnswerTile({
     ) : null
 
   const common = `relative flex cursor-pointer rounded-2xl border-4 text-left transition ${tile.bg} ${tile.text} ${state} disabled:cursor-default`
-  const label = `${i + 1}. ${o.label}${o.sub ? `, ${o.sub}` : ''}`
+  const label = o.photoOnly ? `Photo ${i + 1}` : `${i + 1}. ${o.label}${o.sub ? `, ${o.sub}` : ''}`
 
   if (q.layout === 'photos')
     return (
       <button type="button" disabled={!!result} onClick={() => onPick(o.key)} aria-label={label} className={`${common} flex-col gap-1.5 p-2`}>
         {badge}
         <div className="relative">
-          <Thumb photo={o.item?.photos[0]} onSettled={onSettled} className="h-24 w-full sm:h-36" />
+          <Thumb photo={o.item?.photos[0]} onSettled={onSettled} className={`w-full sm:h-36 ${o.photoOnly ? 'h-32' : 'h-24'}`} />
           <span className={`absolute top-1 left-2 text-[15px] font-extrabold ${tile.num}`}>{i + 1}</span>
         </div>
-        <span className="px-1 text-lg leading-tight font-extrabold [overflow-wrap:anywhere] sm:text-xl">{o.label}</span>
-        {o.sub && <span className="-mt-1 truncate px-1 text-sm font-medium opacity-90">{o.sub}</span>}
+        {!o.photoOnly && (
+          <>
+            <span className="px-1 text-lg leading-tight font-extrabold [overflow-wrap:anywhere] sm:text-xl">{o.label}</span>
+            {o.sub && <span className="-mt-1 truncate px-1 text-sm font-medium opacity-90">{o.sub}</span>}
+          </>
+        )}
       </button>
     )
 
@@ -547,6 +552,22 @@ function AnswerTile({
   )
 }
 
+function ReviewPhotos({ q, summary = false }: { q: Question; summary?: boolean }) {
+  const correct = q.options.find((o) => o.key === q.correct)
+  const subject = summary || (q.hideSubjectLabel && q.kind !== 'identify') ? q.subject : undefined
+  const answer = correct?.photoOnly ? correct.item : undefined
+  const parent = q.hideParentLabel ? q.parent : undefined
+  const first = subject ?? answer ?? parent ?? (summary ? correct?.item : undefined)
+  if (!first) return null
+  const second = subject ? answer ?? parent : answer ? parent : undefined
+  return (
+    <div className={`flex shrink-0 gap-2 ${summary ? 'flex-col' : ''}`}>
+      <Thumb photo={first.photos[0]} className="h-20 w-24" />
+      {second && <Thumb photo={second.photos[0]} className="h-20 w-24" />}
+    </div>
+  )
+}
+
 function Feedback({ q, result, last, onNext }: { q: Question; result: Result; last: boolean; onNext: () => void }) {
   const picked = q.options.find((o) => o.key === result.picked)
   const button = useRef<HTMLButtonElement>(null)
@@ -569,16 +590,19 @@ function Feedback({ q, result, last, onNext }: { q: Question; result: Result; la
             </span>
             <span className="text-[28px] leading-none font-extrabold">{heading}</span>
           </div>
-          <p className="font-medium">
-            {q.layout === 'truefalse' ? (
-              <>
-                {picked && `You chose ${picked.label}. `}
-                {q.correct === 'true' ? 'True' : 'False'} is correct. {q.explain.replace(/^(Yes|No)\. /, '')}
-              </>
-            ) : (
-              <>{!result.right && picked && `${picked.label} is not right. `}{q.explain}</>
-            )}
-          </p>
+          <div className="flex items-center gap-3">
+            <ReviewPhotos q={q} />
+            <p className="min-w-0 font-medium [overflow-wrap:anywhere]">
+              {q.layout === 'truefalse' ? (
+                <>
+                  {picked && `You chose ${picked.label}. `}
+                  {q.correct === 'true' ? 'True' : 'False'} is correct. {q.explain.replace(/^(Yes|No)\. /, '')}
+                </>
+              ) : (
+                <>{!result.right && picked?.label && `${picked.label} is not right. `}{q.explain}</>
+              )}
+            </p>
+          </div>
           {!result.right && result.picked && q.tips?.[result.picked] && (
             <p className="rounded-xl bg-black/20 px-3 py-2 font-bold">
               <span className="text-sun-soft">Careful: </span>
@@ -665,16 +689,14 @@ function Results({
         <section className="flex flex-col gap-3 rounded-3xl bg-panel p-4">
           <h2 className="text-xl font-extrabold">Look at these again</h2>
           {misses.map(({ q, picked }, i) => {
-            const correct = q.options.find((o) => o.key === q.correct)
-            const photoItem = q.subject ?? correct?.item ?? q.parent
             const wrong = q.options.find((o) => o.key === picked)
             return (
               <div key={`${q.id}-${i}`} className="flex gap-3 rounded-2xl bg-deep p-3">
-                <Thumb photo={photoItem?.photos[0]} className="h-16 w-20 shrink-0" />
+                <ReviewPhotos q={q} summary />
                 <div className="min-w-0">
                   <div className="font-bold [overflow-wrap:anywhere]">{q.statement ?? q.title}</div>
                   <div className="text-sm text-mute">
-                    {picked === null ? 'No answer in time. ' : wrong ? `You said ${wrong.label}. ` : ''}
+                    {picked === null ? 'No answer in time. ' : wrong?.label ? `You said ${wrong.label}. ` : ''}
                     {q.explain}
                     {picked && q.tips?.[picked] ? ` Careful: ${q.tips[picked]}` : ''}
                   </div>

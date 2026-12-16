@@ -39,6 +39,7 @@ export interface TypeInput {
   label: string
   label_plural: string
   code_label: string
+  quiz_names: boolean
 }
 
 export async function addType(input: TypeInput, existing: EntityType[]): Promise<void> {
