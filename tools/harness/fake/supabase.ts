@@ -21,6 +21,7 @@ const tables: Record<string, Row[]> = {
   operators: db.operators,
   attempts: db.attempts,
   attempt_answers: db.attempt_answers,
+  attempt_signatures: [],
 }
 
 export const isConfigured = true
@@ -35,6 +36,13 @@ const now = () => new Date().toISOString()
 function writeRow(table: string, values: Row, old?: Row): Row {
   const row = old ?? { id: crypto.randomUUID(), created_at: now() }
   const first = old?.first_verified_at
+  if (table === 'attempt_signatures') {
+    if (old || tables[table].some((s) => s.attempt_id === values.attempt_id && s.role === values.role)) {
+      throw new Error('This signature already exists.')
+    }
+    row.signed_at = now()
+    row.signed_by = session.user.id
+  }
   Object.assign(row, values)
   if (table === 'items') {
     row.status ??= 'needs_check'
@@ -60,6 +68,7 @@ function removeRows(table: string, rows: Row[]) {
   }
   if (table === 'operators') removeRows('attempts', db.attempts.filter((r) => ids.has(r.operator_id)))
   if (table === 'attempts') removeRows('attempt_answers', db.attempt_answers.filter((r) => ids.has(r.attempt_id)))
+  if (table === 'attempts') removeRows('attempt_signatures', tables.attempt_signatures.filter((r) => ids.has(r.attempt_id)))
   if (table === 'relation_types') removeRows('links', db.links.filter((r) => ids.has(r.relation_type_id)))
   const target = tables[table]
   for (const row of rows) target.splice(target.indexOf(row), 1)
@@ -169,7 +178,7 @@ class Query implements PromiseLike<Result> {
   }
 
   then<A = Result, B = never>(ok?: ((v: Result) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) {
-    return new Promise<Result>((resolve) => setTimeout(() => resolve(this.run()), 40)).then(ok, bad)
+    return new Promise<void>((resolve) => setTimeout(resolve, 40)).then(() => this.run()).then(ok, bad)
   }
 }
 

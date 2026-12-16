@@ -36,6 +36,14 @@ Telefonda ve PC'de aynı link çalışır.
 Her kayıt türünde adlar varsayılan olarak görünür. Gizlenirse operatör yalnızca fotoğrafı görür. Fotoğrafsız kayıtlar sorulmaz.
 Ofis ve Excel için benzersiz adlar korunur. Örneğin “White Clip - 910B” adı kayıtlarda ve raporlarda kalır.
 
+### K-23 · Sonuç raporu PDF dosyası (2026-12-16)
+Uygulama her A4 sayfasını görsel olarak çizer ve ek paket kullanmadan PDF dosyasına dönüştürür.
+Telefonda dosya paylaşılır veya indirilir. Geniş ekranlarda yazdırma ikinci seçenek olarak kalır.
+
+### K-24 · Sonuç imzaları (2026-12-16)
+Operatör ve eğitmen imzaları ad ve tarihle birlikte sonuçta saklanır. Yalnızca yöneticiler erişebilir.
+İmza düzenlenmez. Değiştirmek için önce kaldırılır, sonra yeniden imzalanır.
+
 ## Fazlar
 | Faz | İçerik | Durum / hedef |
 |---|---|---|

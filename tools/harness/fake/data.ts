@@ -135,7 +135,7 @@ export const similar_items: Row[] = [
 
 export const operators: Row[] = [
   { id: 'o1', name: 'Sam Lee', badge: '1042', created_at: day(11) },
-  { id: 'o2', name: 'Maria Silva', badge: '1107', created_at: day(11) },
+  { id: 'o2', name: 'Şükrü Öztürk İğdeli', badge: '1107', created_at: day(11) },
   { id: 'o3', name: 'Jon Park', badge: null, created_at: day(12) },
   { id: 'o4', name: 'Priya Shah', badge: '1219', created_at: day(12) },
 ]

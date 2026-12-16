@@ -2,40 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import logoUrl from '../assets/inoac-logo.png'
 import { IconBack, IconCheck, IconDownload, IconX } from '../components/icons'
-import { Button, ErrorBox, Loading } from '../components/ui'
+import { SignaturePad } from '../components/SignaturePad'
+import { Button, Confirm, ErrorBox, Loading } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { errorText, loadItems } from '../lib/data'
 import { cachedUrl, resolveUrl } from '../lib/photos'
 import { codeOf } from '../lib/quiz'
-import { loadAttempt, type AnswerRecord, type Attempt, type Operator } from '../lib/results'
-import type { Item, Photo } from '../lib/types'
+import { loadAttempt, loadSignatures, removeSignature, saveSignature, type AttemptSignature, type SignatureRole } from '../lib/results'
+import { deliverReport, makeReportPdf, reportDetails, shortDate, type ReportData as Loaded } from '../lib/reportPdf'
+import type { Photo } from '../lib/types'
 
-type Loaded = { attempt: Attempt; operator: Operator | null; answers: AnswerRecord[]; items: Map<string, Item> }
-
-function pct(right: number, total: number): number {
-  return total ? Math.round((right * 100) / total) : 0
-}
-
-function fullDate(iso: string): string {
-  return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
-
-function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
-}
-
-function duration(a: Attempt): string | null {
-  if (!a.started_at) return null
-  const s = Math.round((Date.parse(a.finished_at) - Date.parse(a.started_at)) / 1000)
-  if (!Number.isFinite(s) || s <= 0) return null
-  const m = Math.floor(s / 60)
-  return m ? `${m} min ${s % 60} s` : `${s} s`
-}
-
-/**
- * One saved result as a printable A4 page. It opens on screen first;
- * "Download PDF" uses the browser's own print window ("Save as PDF"), so no extra package is needed (K-17).
- */
 export function ResultReport() {
   const { id = '' } = useParams()
   return <ResultPage key={id} id={id} />
@@ -44,7 +20,11 @@ export function ResultReport() {
 function ResultPage({ id }: { id: string }) {
   const navigate = useNavigate()
   const fromReports = useLocation().state?.from === 'reports'
-  const { isAdmin } = useAuth()
+  const { isAdmin, profile, session } = useAuth()
+  const [signing, setSigning] = useState<SignatureRole | null>(null)
+  const [removing, setRemoving] = useState<AttemptSignature | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [removeError, setRemoveError] = useState(false)
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [settled, setSettled] = useState(new Set<number>())
@@ -57,7 +37,7 @@ function ResultPage({ id }: { id: string }) {
     if (!data) return
     const id = window.setTimeout(() => setWaited(true), 15000)
     return () => window.clearTimeout(id)
-  }, [data])
+  }, [data?.attempt])
   const ready = data && (waited || settled.size === data.answers.length)
 
   useEffect(() => {
@@ -65,10 +45,10 @@ function ResultPage({ id }: { id: string }) {
     let alive = true
     ;(async () => {
       try {
-        const r = await loadAttempt(id)
+        const [r, signatures] = await Promise.all([loadAttempt(id), loadSignatures(id)])
         const ids = r.answers.flatMap((x) => [x.subject_id, x.correct_id, x.picked_id]).filter((v): v is string => !!v)
         const items = await loadItems(ids)
-        if (alive) setData({ ...r, items: new Map(items.map((i) => [i.id, i])) })
+        if (alive) setData({ ...r, signatures, items: new Map(items.map((i) => [i.id, i])) })
       } catch (e) {
         if (alive) setError(errorText(e))
       }
@@ -78,7 +58,49 @@ function ResultPage({ id }: { id: string }) {
     }
   }, [id, isAdmin])
 
-  // The saved PDF takes its file name from the page title.
+  const [making, setMaking] = useState(false)
+  const [readyFile, setReadyFile] = useState<File | null>(null)
+  const [pdfError, setPdfError] = useState(false)
+  const trainer = profile?.display_name?.trim() || (profile?.email || session?.user.email)?.split('@')[0]?.trim()
+  const signer = signing === 'operator' ? data?.operator?.name.trim() : trainer
+
+  function changeSignatures(signatures: AttemptSignature[]) {
+    setReadyFile(null)
+    setPdfError(false)
+    setData((current) => current && { ...current, signatures })
+  }
+
+  async function remove() {
+    if (!data || !removing || deleting) return
+    setDeleting(true)
+    try {
+      await removeSignature(removing)
+      changeSignatures(data.signatures.filter((s) => s.role !== removing.role))
+      setRemoving(null)
+    } catch {
+      setRemoveError(true)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  async function download() {
+    if (!data || making || signing || removing) return
+    setMaking(true)
+    setPdfError(false)
+    try {
+      // On a retry the right side is skipped, preserving iOS user activation.
+      const file = readyFile ?? await makeReportPdf(data)
+      const delivered = await deliverReport(file)
+      setReadyFile(delivered ? null : file)
+    } catch {
+      setPdfError(true)
+    } finally {
+      setMaking(false)
+    }
+  }
+
+  // Keep the print dialog's suggested file name.
   useEffect(() => {
     if (!data) return
     const before = document.title
@@ -98,51 +120,72 @@ function ResultPage({ id }: { id: string }) {
           <IconBack size={20} /> Reports
         </Button>
         <div className="ml-auto flex items-center gap-3">
-          <span className="hidden text-sm text-mute sm:inline">In the print window choose “Save as PDF”.</span>
-          <Button variant="azure" disabled={!ready} onClick={() => window.print()}>
-            <IconDownload size={18} /> {ready || error ? 'Download PDF' : 'Preparing…'}
+          <div className="hidden sm:block">
+            <Button variant="ghost" className="text-sm" disabled={!ready} onClick={() => window.print()}>
+              {ready || error ? 'Print' : 'Preparing…'}
+            </Button>
+          </div>
+          <Button variant="azure" disabled={!data || making || !!signing || !!removing} onClick={() => void download()}>
+            <IconDownload size={18} /> {making ? (readyFile ? 'Saving…' : 'Making PDF…') : readyFile ? 'Save PDF' : 'Download PDF'}
           </Button>
         </div>
       </div>
 
       <div className="px-3 py-5 print:p-0">
+        {pdfError && <div className="no-print mx-auto mb-3 max-w-[210mm]"><ErrorBox>Could not make the PDF. Try again.</ErrorBox></div>}
         {error && (
           <div className="mx-auto max-w-[210mm]">
             <ErrorBox>{error}</ErrorBox>
           </div>
         )}
         {!data && !error && <Loading label="Opening the report…" />}
-        {data && <Paper data={data} finish={finish} />}
+        {data && <Paper data={data} finish={finish} busy={making || !!signing || !!removing}
+          onSign={setSigning} onRemove={(s) => { setRemoveError(false); setRemoving(s) }} />}
       </div>
+      {data && signing && (
+        <div className="no-print">
+          {signer && Array.from(signer).length <= 120 ? (
+            <SignaturePad title={signing === 'operator' ? 'Operator signature' : 'Trainer signature'}
+              name={signer} onClose={() => setSigning(null)}
+              onSave={async (image) => {
+                const saved = await saveSignature(id, signing, signer, image)
+                changeSignatures([...data.signatures, saved])
+                setSigning(null)
+              }} />
+          ) : (
+            <Confirm title="Check the name" body="The signer needs a name between 1 and 120 characters."
+              confirmLabel="OK" onClose={() => setSigning(null)} onConfirm={() => setSigning(null)} />
+          )}
+        </div>
+      )}
+      {removing && (
+        <div className="no-print">
+          <Confirm title="Remove this signature?" confirmLabel="Remove" busy={deleting}
+            body={removeError ? <ErrorBox>Could not remove the signature. Reopen the report and try again.</ErrorBox>
+              : <>{removing.signer_name} · {shortDate(removing.signed_at)}</>}
+            onClose={() => { if (!deleting) setRemoving(null) }} onConfirm={() => void remove()} />
+        </div>
+      )}
     </div>
   )
 }
 
-function Paper({ data, finish }: { data: Loaded; finish: (i: number) => void }) {
-  const { attempt: a, operator, answers, items } = data
-  const score = pct(a.correct, a.total)
-  const wrong = answers.filter((x) => !x.is_right && x.picked_label !== null).length
-  const blank = answers.filter((x) => x.picked_label === null).length
-  const isExam = a.mode === 'exam'
-  const verdict = a.passed === true ? 'PASSED' : a.passed === false ? 'FAILED' : 'PRACTICE'
-  const verdictColour = a.passed === true ? 'bg-[#1d8a4e]' : a.passed === false ? 'bg-[#c0392b]' : 'bg-[#5b6478]'
-  const time = duration(a)
-
-  const facts: Array<[string, string]> = [
-    ['Operator', operator?.name ?? 'Deleted operator'],
-    ['Badge no.', operator?.badge ?? '—'],
-    ['Date', fullDate(a.finished_at)],
-    ['Programs', a.scope_label ?? 'All'],
-    ['Run by', a.run_by_name ?? '—'],
-    ['Time', [a.seconds ? `${a.seconds} s per question` : null, time ? `${time} in total` : null].filter(Boolean).join(' · ') || '—'],
-  ]
+function Paper({ data, finish, busy, onSign, onRemove }: {
+  data: Loaded
+  finish: (i: number) => void
+  busy: boolean
+  onSign: (role: SignatureRole) => void
+  onRemove: (signature: AttemptSignature) => void
+}) {
+  const { attempt: a, answers, items } = data
+  const { title, score, wrong, blank, verdict, verdictColour, facts } = reportDetails(data)
 
   return (
     <article className="report-paper mx-auto flex max-w-[210mm] flex-col gap-5 rounded-lg bg-white p-4 text-[13px] sm:p-[10mm] leading-snug text-[#1b1f2a] shadow-2xl print:max-w-none print:rounded-none print:p-0 print:shadow-none">
       <header className="flex items-start justify-between gap-4 border-b-2 border-[#1b1f2a] pb-3">
         <img src={logoUrl} alt="INOAC Exterior Systems" className="h-11 w-auto" />
         <div className="text-right">
-          <div className="text-[20px] font-extrabold">{isExam ? 'Exam result' : 'Practice result'}</div>
+          <div className="text-[20px] font-extrabold">{title}</div>
           <div className="text-[#5b6478]">Component Trainer</div>
         </div>
       </header>
@@ -218,16 +261,34 @@ function Paper({ data, finish }: { data: Loaded; finish: (i: number) => void }) 
         </table>
       </section>
 
-      <section className="report-row mt-4 grid grid-cols-2 gap-10">
-        {['Operator', 'Trainer'].map((who) => (
-          <div key={who}>
-            <div className="h-14 border-b border-[#1b1f2a]" />
-            <div className="mt-1 flex justify-between text-[#5b6478]">
-              <span>{who} signature</span>
-              <span>Date</span>
+      <section className="report-row mt-4 grid gap-6 sm:grid-cols-2 sm:gap-10 print:grid-cols-2 print:gap-10">
+        {(['operator', 'trainer'] as const).map((role) => {
+          const signed = data.signatures.find((s) => s.role === role)
+          const title = role === 'operator' ? 'Operator signature' : 'Trainer signature'
+          return (
+            <div key={role} className="min-w-0">
+              <div className="flex h-20 items-end justify-center border-b border-[#1b1f2a] print:h-14">
+                {signed ? (
+                  <img src={signed.image} alt={title} className="h-full w-full object-contain py-1" />
+                ) : (
+                  <Button className="no-print mb-2 min-h-14 w-full" variant="azure" disabled={busy}
+                    aria-label={title + ': Tap to sign'} onClick={() => onSign(role)}>Tap to sign</Button>
+                )}
+              </div>
+              <div className="mt-1 flex justify-between gap-1 text-[#5b6478]">
+                <span>{title}</span>
+                <span>{signed ? shortDate(signed.signed_at) : 'Date'}</span>
+              </div>
+              {signed && (
+                <>
+                  <div className="font-bold [overflow-wrap:anywhere]">{signed.signer_name}</div>
+                  <Button className="no-print mt-1 text-sm text-white" disabled={busy}
+                    onClick={() => onRemove(signed)}>Remove</Button>
+                </>
+              )}
             </div>
-          </div>
-        ))}
+          )
+        })}
       </section>
 
       <style>{`@page { @bottom-right { content: "ID ${a.id.replace(/[^a-zA-Z0-9-]/g, '')}"; font: 9px sans-serif; } }`}</style>

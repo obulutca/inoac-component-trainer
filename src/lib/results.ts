@@ -6,6 +6,37 @@ import { supabase } from './supabase'
 
 export type Mode = 'exam' | 'practice'
 
+export type SignatureRole = 'operator' | 'trainer'
+export interface AttemptSignature {
+  attempt_id: string
+  role: SignatureRole
+  image: string
+  signer_name: string
+  signed_at: string
+  signed_by: string | null
+}
+
+export async function loadSignatures(id: string): Promise<AttemptSignature[]> {
+  const { data, error } = await supabase.from('attempt_signatures').select('*').eq('attempt_id', id)
+  if (error) throw error
+  return (data ?? []) as AttemptSignature[]
+}
+
+export async function saveSignature(id: string, role: SignatureRole, name: string, image: string): Promise<AttemptSignature> {
+  const { data, error } = await supabase.from('attempt_signatures')
+    .insert({ attempt_id: id, role, signer_name: name.trim(), image }).select().single()
+  if (error) throw error
+  return data as AttemptSignature
+}
+
+export async function removeSignature(signature: AttemptSignature) {
+  // Do not delete a newer signature that another admin saved in the meantime.
+  const { data, error } = await supabase.from('attempt_signatures').delete()
+    .eq('attempt_id', signature.attempt_id).eq('role', signature.role).eq('signed_at', signature.signed_at)
+    .select('role').single()
+  if (error || !data) throw new Error('Could not remove the signature. Reopen the report and try again.')
+}
+
 export interface Operator {
   id: string
   name: string
