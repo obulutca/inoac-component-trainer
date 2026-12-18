@@ -136,37 +136,6 @@ export async function makeReportPdf(data: ReportData): Promise<File> {
   }
 }
 
-// False means keep the finished file for a fresh user gesture. Never await before share/open.
-export async function deliverReport(file: File): Promise<boolean> {
-  const standalone = matchMedia('(display-mode: standalone)').matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
-  let canShare = false
-  try {
-    canShare = (standalone || matchMedia('(pointer: coarse)').matches) &&
-      !!navigator.share && !!navigator.canShare?.({ files: [file] })
-  } catch {
-    // Some browsers expose the API but reject file sharing.
-  }
-  if (canShare) {
-    try {
-      await navigator.share({ files: [file], title: file.name.slice(0, -4) })
-      return true
-    } catch {
-      return false
-    }
-  }
-  const url = URL.createObjectURL(file)
-  window.setTimeout(() => URL.revokeObjectURL(url), 60000)
-  if (standalone) return !!window.open(url, '_blank')
-  const link = document.createElement('a')
-  link.href = url
-  link.download = file.name
-  document.body.append(link)
-  link.click()
-  link.remove()
-  return true
-}
-
 // Lay out in A4 points first so every footer knows the final page count.
 async function renderPages(ctx: CanvasRenderingContext2D, data: ReportData) {
   const { attempt: a, answers, items } = data

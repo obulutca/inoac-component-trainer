@@ -15,8 +15,9 @@ import {
   type PlanRecord,
   type Sources,
 } from '../lib/importPlan'
+import { deliverFile as downloadFile } from '../lib/deliver'
 import { displayName } from '../lib/names'
-import { downloadBlob, parseDelimited, readSheetFile, readWorkbook } from '../lib/sheet'
+import { parseDelimited, readSheetFile, readWorkbook } from '../lib/sheet'
 import { useStructure } from '../lib/structure'
 import type { Item, Link as ItemLink } from '../lib/types'
 import { buildWorkbook, workbookFileName, workbookModel } from '../lib/workbook'
@@ -33,6 +34,8 @@ export function Import() {
   const [pasted, setPasted] = useState('')
   const [reading, setReading] = useState(false)
   const [making, setMaking] = useState(false)
+  // A made file the phone did not take yet (iPhone allows the share sheet only right after a tap).
+  const [made, setMade] = useState<{ file: File; items: Item[]; links: ItemLink[] } | null>(null)
   const [applyChanges, setApplyChanges] = useState(false)
   const [verify, setVerify] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -70,12 +73,20 @@ export function Import() {
 
   const model = workbookModel(structure)
 
+  // Never share a file made from older data.
+  const readyFile = made && made.items === items && made.links === links ? made.file : null
+
   async function download() {
     if (!items) return
     setMaking(true)
     setError(null)
     try {
-      downloadBlob(await buildWorkbook(structure, { items, links }), workbookFileName())
+      // With a ready file nothing is awaited before the share, so the tap still counts.
+      const file = readyFile ?? new File([await buildWorkbook(structure, { items, links })], workbookFileName(), {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      const delivered = await downloadFile(file)
+      setMade(delivered ? null : { file, items, links })
     } catch (e) {
       setError(`The Excel file could not be made. ${errorText(e)}`)
     } finally {
@@ -153,7 +164,7 @@ export function Import() {
           what is already in the app. The first sheet, <b className="text-white">Start here</b>, explains each step and shows whether the file is ready.
         </p>
         <Button variant="azure" className="mt-3 h-13 px-5 text-lg" disabled={making || !items} onClick={() => void download()}>
-          <IconDownload /> {making ? 'Preparing…' : 'Download Excel file'}
+          <IconDownload /> {making ? 'Preparing…' : readyFile ? 'Save Excel file' : 'Download Excel file'}
         </Button>
       </section>
 

@@ -1,3 +1,5 @@
+import { deliverFile } from './deliver'
+
 /**
  * Reads spreadsheet data into rows of text, without third-party code:
  * - .xlsx: unzipped with the browser's own DecompressionStream, XML read with DOMParser (first sheet only)
@@ -276,13 +278,7 @@ export function toCsv(rows: Rows): Blob {
   return new Blob(['﻿' + body], { type: 'text/csv;charset=utf-8' })
 }
 
-export function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+/** Saves a made file: a download, or the share sheet on phones and in the home-screen app (see deliverFile). */
+export function downloadBlob(blob: Blob, filename: string): Promise<boolean> {
+  return deliverFile(new File([blob], filename, { type: blob.type || 'application/octet-stream' }))
 }

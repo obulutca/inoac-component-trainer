@@ -9,7 +9,8 @@ import { errorText, loadItems } from '../lib/data'
 import { cachedUrl, resolveUrl } from '../lib/photos'
 import { codeOf } from '../lib/quiz'
 import { loadAttempt, loadSignatures, removeSignature, saveSignature, type AttemptSignature, type SignatureRole } from '../lib/results'
-import { deliverReport, makeReportPdf, reportDetails, shortDate, type ReportData as Loaded } from '../lib/reportPdf'
+import { deliverFile } from '../lib/deliver'
+import { makeReportPdf, reportDetails, shortDate, type ReportData as Loaded } from '../lib/reportPdf'
 import type { Photo } from '../lib/types'
 
 export function ResultReport() {
@@ -91,7 +92,7 @@ function ResultPage({ id }: { id: string }) {
     try {
       // On a retry the right side is skipped, preserving iOS user activation.
       const file = readyFile ?? await makeReportPdf(data)
-      const delivered = await deliverReport(file)
+      const delivered = await deliverFile(file)
       setReadyFile(delivered ? null : file)
     } catch {
       setPdfError(true)
